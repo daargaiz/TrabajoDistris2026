@@ -8,6 +8,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class ServidorBingo {
+
     private static final String HOST = "127.0.0.1";
     private static final int PUERTO = 5050;
     private static final int HILOS_CLIENTE = 2;
@@ -19,13 +20,24 @@ public final class ServidorBingo {
             System.out.printf("Servidor Bingo escuchando en %s:%d%n", HOST, PUERTO);
 
             while (true) {
-                Socket cliente = servidor.accept();
-                pool.execute(() -> atenderCliente(cliente, sala));
+                try {
+                    Socket cliente = servidor.accept();
+                    // El hilo de la sesión cierra este socket al terminar.
+                    pool.execute(() -> atenderCliente(cliente, sala));
+                } catch (IOException e2) {
+                    System.err.println("Error del cliente: " + e2.getMessage());
+                    e2.printStackTrace();
+                }
+
             }
+
+
         } catch (IOException e) {
             System.err.println("Error del servidor: " + e.getMessage());
+            e.printStackTrace();
         }
     }
+
 
     private static void atenderCliente(Socket cliente, Sala sala) {
         try (cliente) {

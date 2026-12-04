@@ -44,12 +44,23 @@ final class SesionCliente {
 
     private String procesar(String linea) {
         String[] partes = linea.split("\\s+", 2);
+        String comando = partes[0];
         String argumento = partes.length == 2 ? partes[1] : "";
 
-        return switch (partes[0]) {
-            case "HOLA" -> identificar(argumento);
-            case "ENTRAR" -> entrar(argumento);
-            case "ESTADO" -> argumento.isEmpty() ? consultarEstado() : "ERROR COMANDO";
+        if (comando.equals("HOLA")) {
+            return identificar(argumento);
+        }
+        if (comando.equals("ENTRAR")) {
+            return entrar(argumento);
+        }
+        if (!argumento.isEmpty()) {
+            return "ERROR COMANDO";
+        }
+
+        return switch (comando) {
+            case "ESTADO" -> consultarEstado();
+            case "COMPRAR" -> comprarCarton();
+            case "CARTONES" -> consultarCartones();
             default -> "ERROR COMANDO";
         };
     }
@@ -91,6 +102,46 @@ final class SesionCliente {
                 + " " + String.join(" ", jugadores);
     }
 
+    private String comprarCarton() {
+        if (!enSala) {
+            return "ERROR NO_EN_SALA";
+        }
+        Sala.Compra compra = sala.comprar(alias);
+        if (compra == null) {
+            return "ERROR SIN_SALDO";
+        }
+        return "OK COMPRA SALDO " + compra.saldo() + " CARTON " + representar(compra.carton());
+    }
+
+    private String consultarCartones() {
+        if (!enSala) {
+            return "ERROR NO_EN_SALA";
+        }
+        Sala.Inventario inventario = sala.inventario(alias);
+        StringBuilder respuesta = new StringBuilder("CARTONES ")
+                .append(inventario.cartones().size()).append(" SALDO ").append(inventario.saldo());
+        for (Carton carton : inventario.cartones()) {
+            respuesta.append(' ').append(representar(carton));
+        }
+        return respuesta.toString();
+    }
+
+    private static String representar(Carton carton) {
+        StringBuilder valores = new StringBuilder().append(carton.id()).append(':');
+        for (int fila = 0; fila < Carton.FILAS; fila++) {
+            if (fila > 0) {
+                valores.append('/');
+            }
+            for (int columna = 0; columna < Carton.COLUMNAS; columna++) {
+                if (columna > 0) {
+                    valores.append(',');
+                }
+                valores.append(carton.numero(fila, columna));
+            }
+        }
+        return valores.toString();
+    }
+
     private void dejarSala() {
         if (enSala) {
             sala.salir(alias);
@@ -102,5 +153,6 @@ final class SesionCliente {
         salida.write(respuesta);
         salida.write('\n');
         salida.flush();
+
     }
 }
