@@ -59,6 +59,7 @@ final class SesionCliente {
 
         return switch (comando) {
             case "ESTADO" -> consultarEstado();
+            case "BOLAS" -> consultarBolas();
             case "COMPRAR" -> comprarCarton();
             case "CARTONES" -> consultarCartones();
             default -> "ERROR COMANDO";
@@ -97,9 +98,23 @@ final class SesionCliente {
         if (!enSala) {
             return "ERROR NO_EN_SALA";
         }
-        List<String> jugadores = sala.jugadores();
-        return "ESTADO ESPERANDO SALA " + sala.id() + " JUGADORES " + jugadores.size()
+        Sala.Estado estado = sala.estado();
+        String fase = estado.jugando() ? "JUGANDO" : "ESPERANDO";
+        List<String> jugadores = estado.jugadores();
+        return "ESTADO " + fase + " SALA " + sala.id() + " JUGADORES " + jugadores.size()
                 + " " + String.join(" ", jugadores);
+    }
+
+    private String consultarBolas() {
+        if (!enSala) {
+            return "ERROR NO_EN_SALA";
+        }
+        List<Integer> bolas = sala.bolas();
+        StringBuilder respuesta = new StringBuilder("BOLAS ").append(bolas.size());
+        for (int numero : bolas) {
+            respuesta.append(' ').append(numero);
+        }
+        return respuesta.toString();
     }
 
     private String comprarCarton() {
@@ -107,10 +122,11 @@ final class SesionCliente {
             return "ERROR NO_EN_SALA";
         }
         Sala.Compra compra = sala.comprar(alias);
-        if (compra == null) {
-            return "ERROR SIN_SALDO";
-        }
-        return "OK COMPRA SALDO " + compra.saldo() + " CARTON " + representar(compra.carton());
+        return switch (compra.resultado()) {
+            case COMPRADA -> "OK COMPRA SALDO " + compra.saldo() + " CARTON " + representar(compra.carton());
+            case SIN_SALDO -> "ERROR SIN_SALDO";
+            case PARTIDA_EN_CURSO -> "ERROR PARTIDA_EN_CURSO";
+        };
     }
 
     private String consultarCartones() {

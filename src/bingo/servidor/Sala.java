@@ -2,15 +2,19 @@ package bingo.servidor;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 final class Sala {
     private static final int SALDO_INICIAL = 10;
     private static final int PRECIO_CARTON = 2;
+    private static final int ULTIMA_BOLA = 90;
 
     private final String id;
     private final Map<String, Jugador> jugadores = new LinkedHashMap<>();
+    private final Set<Integer> bolas = new LinkedHashSet<>();
     private int siguienteCarton = 1;
 
     Sala(String id) {
@@ -31,24 +35,55 @@ final class Sala {
 
     synchronized void salir(String alias) {
         jugadores.remove(alias);
+        if (jugadores.isEmpty()) {
+            bolas.clear();
+        }
     }
 
-    synchronized List<String> jugadores() {
-        return List.copyOf(jugadores.keySet());
+    synchronized Estado estado() {
+        return new Estado(!bolas.isEmpty(), List.copyOf(jugadores.keySet()));
     }
 
-    // La sesión ya ha entrado en la sala. Si no tiene saldo, no cambia nada.
+    synchronized List<Integer> bolas() {
+        return List.copyOf(bolas);
+    }
+
+    synchronized ResultadoBola registrarBola(int numero) {
+        if (numero < 1 || numero > ULTIMA_BOLA) {
+            return ResultadoBola.FUERA_DE_RANGO;
+        }
+        if (bolas.isEmpty() && !hayCartones()) {
+            return ResultadoBola.SIN_CARTONES;
+        }
+        if (!bolas.add(numero)) {
+            return ResultadoBola.REPETIDA;
+        }
+        return ResultadoBola.REGISTRADA;
+    }
+
+    private boolean hayCartones() {
+        for (Jugador jugador : jugadores.values()) {
+            if (!jugador.cartones.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     synchronized Compra comprar(String alias) {
         Jugador jugador = jugadores.get(alias);
+        if (!bolas.isEmpty()) {
+            return new Compra(ResultadoCompra.PARTIDA_EN_CURSO, null, jugador.saldo);
+        }
         if (jugador.saldo < PRECIO_CARTON) {
-            return null;
+            return new Compra(ResultadoCompra.SIN_SALDO, null, jugador.saldo);
         }
 
         Carton carton = Carton.generar(siguienteCarton);
         jugador.cartones.add(carton);
         jugador.saldo -= PRECIO_CARTON;
         siguienteCarton++;
-        return new Compra(carton, jugador.saldo);
+        return new Compra(ResultadoCompra.COMPRADA, carton, jugador.saldo);
     }
 
     synchronized Inventario inventario(String alias) {
@@ -56,7 +91,17 @@ final class Sala {
         return new Inventario(jugador.saldo, List.copyOf(jugador.cartones));
     }
 
-    record Compra(Carton carton, int saldo) {}
+    enum ResultadoBola {
+        REGISTRADA, FUERA_DE_RANGO, REPETIDA, SIN_CARTONES
+    }
+
+    enum ResultadoCompra {
+        COMPRADA, SIN_SALDO, PARTIDA_EN_CURSO
+    }
+
+    record Estado(boolean jugando, List<String> jugadores) {}
+
+    record Compra(ResultadoCompra resultado, Carton carton, int saldo) {}
 
     record Inventario(int saldo, List<Carton> cartones) {}
 

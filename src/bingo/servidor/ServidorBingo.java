@@ -1,9 +1,12 @@
 package bingo.servidor;
 
+import java.io.BufferedReader;
 import java.io.IOException;
-import java.net.*;
+import java.io.InputStreamReader;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -18,6 +21,10 @@ public final class ServidorBingo {
         try (ExecutorService pool = Executors.newFixedThreadPool(HILOS_CLIENTE);
              ServerSocket servidor = new ServerSocket(PUERTO, 1, InetAddress.getByName(HOST))) {
             System.out.printf("Servidor Bingo escuchando en %s:%d%n", HOST, PUERTO);
+            System.out.println("Sorteo manual: escribe BOLA <numero> en esta consola.");
+            Thread consola = new Thread(() -> leerConsola(sala), "bolas-manuales");
+            consola.setDaemon(true);
+            consola.start();
 
             while (true) {
                 try {
@@ -38,6 +45,44 @@ public final class ServidorBingo {
         }
     }
 
+
+    private static void leerConsola(Sala sala) {
+        BufferedReader entrada = new BufferedReader(
+                new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        try {
+            String linea;
+            while ((linea = entrada.readLine()) != null) {
+                if (!linea.isBlank()) {
+                    procesarOrdenBola(linea.strip(), sala);
+                }
+            }
+        } catch (IOException e) {
+            System.err.println("Error leyendo la consola: " + e.getMessage());
+        }
+    }
+
+    private static void procesarOrdenBola(String linea, Sala sala) {
+        String[] partes = linea.split("\\s+", 2);
+        if (partes.length != 2 || !partes[0].equals("BOLA")) {
+            System.out.println("ERROR USO: BOLA <numero>");
+            return;
+        }
+
+        int numero;
+        try {
+            numero = Integer.parseInt(partes[1]);
+        } catch (NumberFormatException e) {
+            System.out.println("ERROR USO: BOLA <numero>");
+            return;
+        }
+
+        switch (sala.registrarBola(numero)) {
+            case REGISTRADA -> System.out.println("OK BOLA " + numero);
+            case FUERA_DE_RANGO -> System.out.println("ERROR BOLA_FUERA_DE_RANGO");
+            case REPETIDA -> System.out.println("ERROR BOLA_REPETIDA");
+            case SIN_CARTONES -> System.out.println("ERROR SIN_CARTONES");
+        }
+    }
 
     private static void atenderCliente(Socket cliente, Sala sala) {
         try (cliente) {
