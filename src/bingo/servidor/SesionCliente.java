@@ -53,6 +53,9 @@ final class SesionCliente {
         if (comando.equals("ENTRAR")) {
             return entrar(argumento);
         }
+        if (comando.equals("LINEA") || comando.equals("BINGO")) {
+            return cantar(comando, argumento);
+        }
         if (!argumento.isEmpty()) {
             return "ERROR COMANDO";
         }
@@ -140,6 +143,31 @@ final class SesionCliente {
             respuesta.append(' ').append(representar(carton));
         }
         return respuesta.toString();
+    }
+
+    private String cantar(String comando, String argumento) {
+        if (!enSala) {
+            return "ERROR NO_EN_SALA";
+        }
+
+        int idCarton;
+        try {
+            idCarton = Integer.parseInt(argumento);
+        } catch (NumberFormatException e) {
+            return "ERROR CARTON_INVALIDO";
+        }
+        if (idCarton <= 0) {
+            return "ERROR CARTON_INVALIDO";
+        }
+
+        boolean esBingo = comando.equals("BINGO");
+        Sala.ResultadoCanto resultado = sala.validarCanto(alias, idCarton, esBingo);
+        return switch (resultado) {
+            case VALIDO -> "OK " + comando + " " + idCarton;
+            case PARTIDA_NO_INICIADA -> "ERROR PARTIDA_NO_INICIADA";
+            case CARTON_NO_PROPIO -> "ERROR CARTON_NO_PROPIO";
+            case INCOMPLETO -> "ERROR CANTO_INCOMPLETO";
+        };
     }
 
     private static String representar(Carton carton) {

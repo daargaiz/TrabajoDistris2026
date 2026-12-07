@@ -91,12 +91,31 @@ final class Sala {
         return new Inventario(jugador.saldo, List.copyOf(jugador.cartones));
     }
 
+    synchronized ResultadoCanto validarCanto(String alias, int idCarton, boolean esBingo) {
+        if (bolas.isEmpty()) {
+            return ResultadoCanto.PARTIDA_NO_INICIADA;
+        }
+
+        Jugador jugador = jugadores.get(alias);
+        for (Carton carton : jugador.cartones) {
+            if (carton.id() == idCarton) {
+                boolean completo = esBingo ? carton.tieneBingo(bolas) : carton.tieneLinea(bolas);
+                return completo ? ResultadoCanto.VALIDO : ResultadoCanto.INCOMPLETO;
+            }
+        }
+        return ResultadoCanto.CARTON_NO_PROPIO;
+    }
+
     enum ResultadoBola {
         REGISTRADA, FUERA_DE_RANGO, REPETIDA, SIN_CARTONES
     }
 
     enum ResultadoCompra {
         COMPRADA, SIN_SALDO, PARTIDA_EN_CURSO
+    }
+
+    enum ResultadoCanto {
+        VALIDO, PARTIDA_NO_INICIADA, CARTON_NO_PROPIO, INCOMPLETO
     }
 
     record Estado(boolean jugando, List<String> jugadores) {}

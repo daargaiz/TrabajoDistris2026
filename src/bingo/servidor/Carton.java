@@ -3,6 +3,7 @@ package bingo.servidor;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 final class Carton {
     static final int FILAS = 3;
@@ -98,5 +99,33 @@ final class Carton {
 
     int numero(int fila, int columna) {
         return numeros[fila][columna];
+    }
+
+    boolean tieneLinea(Set<Integer> bolasSacadas) {
+        for (int fila = 0; fila < FILAS; fila++) {
+            if (filaCompleta(fila, bolasSacadas)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    boolean tieneBingo(Set<Integer> bolasSacadas) {
+        for (int fila = 0; fila < FILAS; fila++) {
+            if (!filaCompleta(fila, bolasSacadas)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean filaCompleta(int fila, Set<Integer> bolasSacadas) {
+        for (int columna = 0; columna < COLUMNAS; columna++) {
+            int numero = numeros[fila][columna];
+            if (numero != 0 && !bolasSacadas.contains(numero)) {
+                return false;
+            }
+        }
+        return true;
     }
 }

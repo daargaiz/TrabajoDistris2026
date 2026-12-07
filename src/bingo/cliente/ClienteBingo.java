@@ -44,6 +44,8 @@ public final class ClienteBingo {
     private static void menu(Scanner teclado, ConexionTcp conexion) throws IOException {
         while (true) {
             System.out.println("1. Comprar un cartón");
+            System.out.println("2. Ver mis cartones");
+            System.out.println("3. Ver estado de la sala");
             System.out.println("0. Salir");
             System.out.print("Seleccione que quiere hacer: ");
 
@@ -52,15 +54,86 @@ public final class ClienteBingo {
             }
 
             String opcion = teclado.nextLine().strip();
-            if (opcion.equals("0")) {
-                return;
-            }
-
-            if (opcion.equals("1")) {
-                System.out.println(conexion.enviar("COMPRAR"));
-            } else {
-                System.out.println("Opción no válida.");
+            switch (opcion) {
+                case "0": {
+                    return;
+                }
+                case "1": {
+                    System.out.println(conexion.enviar("COMPRAR"));
+                    break;
+                }
+                case "2": {
+                    mostrarCartones(conexion.enviar("CARTONES"));
+                    break;
+                }
+                case "3": {
+                    String estado = conexion.enviar("ESTADO");
+                    mostrarEstado(estado);
+                    break;
+                }
+                default: {
+                    System.out.println("Opción no válida.");
+                    break;
+                }
             }
         }
+    }
+
+    private static void mostrarCartones(String respuesta) {
+        // CARTONES <cantidad> SALDO <saldo> seguido de los cartones.
+        String[] partes = respuesta.split(" ");
+        if (partes.length < 4 || !partes[0].equals("CARTONES") || !partes[2].equals("SALDO")) {
+            System.out.println(respuesta);
+            return;
+        }
+
+        System.out.println("Saldo: " + partes[3] + " créditos");
+        if (partes.length == 4) {
+            System.out.println("Todavía no tienes cartones.");
+            return;
+        }
+
+        for (int i = 4; i < partes.length; i++) {
+            mostrarCarton(partes[i]);
+        }
+    }
+
+    private static void mostrarCarton(String datos) {
+        String[] partes = datos.split(":", 2);
+        if (partes.length != 2) {
+            System.out.println(datos);
+            return;
+        }
+
+        System.out.println("Cartón " + partes[0] + ":");
+        String[] filas = partes[1].split("/");
+        for (String fila : filas) {
+            String[] casillas = fila.split(",");
+            for (String casilla : casillas) {
+                if (casilla.equals("0")) {
+                    casilla = "-";
+                }
+                System.out.printf("%3s", casilla);
+            }
+            System.out.println();
+        }
+    }
+
+    private static void mostrarEstado(String respuesta) {
+        // ESTADO <fase> SALA <id> JUGADORES <cantidad> [alias...]
+        String[] partes = respuesta.split(" ", 7);
+        if (partes.length < 6 || !partes[0].equals("ESTADO")
+                || !partes[2].equals("SALA") || !partes[4].equals("JUGADORES")) {
+            System.out.println(respuesta);
+            return;
+        }
+
+        System.out.println("Sala: " + partes[3]);
+        System.out.println("Estado: " + partes[1]);
+        String lineaJugadores = "Jugadores: " + partes[5];
+        if (partes.length == 7 && !partes[6].isEmpty()) {
+            lineaJugadores += " (" + partes[6].replace(" ", ", ") + ")";
+        }
+        System.out.println(lineaJugadores);
     }
 }
