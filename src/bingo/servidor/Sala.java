@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 final class Sala {
     private static final int SALDO_INICIAL = 10;
@@ -17,6 +18,7 @@ final class Sala {
     private final Map<String, Jugador> jugadores = new LinkedHashMap<>();
     private final Set<Integer> bolas = new LinkedHashSet<>();
     private int siguienteCarton = 1;
+    private boolean sorteoAutomatico;
 
     Sala(String id) {
         this.id = id;
@@ -38,11 +40,16 @@ final class Sala {
         jugadores.remove(alias);
         if (jugadores.isEmpty()) {
             bolas.clear();
+            sorteoAutomatico = false;
         }
     }
 
     synchronized Estado estado() {
-        return new Estado(!bolas.isEmpty(), List.copyOf(jugadores.keySet()));
+        return new Estado(partidaEnCurso(), List.copyOf(jugadores.keySet()));
+    }
+
+    private boolean partidaEnCurso() {
+        return sorteoAutomatico || !bolas.isEmpty();
     }
 
     synchronized List<Integer> bolas() {
@@ -53,15 +60,58 @@ final class Sala {
         jugadores.get(alias).destinoUdp = destino;
     }
 
+    synchronized ResultadoInicio iniciarSorteo() {
+        if (sorteoAutomatico) {
+            return ResultadoInicio.SORTEO_ACTIVO;
+        }
+        if (bolas.size() == ULTIMA_BOLA) {
+            return ResultadoInicio.SIN_BOLAS;
+        }
+        if (!hayCartones()) {
+            return ResultadoInicio.SIN_CARTONES;
+        }
+
+        sorteoAutomatico = true;
+        return ResultadoInicio.INICIADO;
+    }
+
+    synchronized RegistroBola sacarBolaAutomatica() {
+        if (!sorteoAutomatico) {
+            return null;
+        }
+
+        List<Integer> disponibles = new ArrayList<>();
+        for (int numero = 1; numero <= ULTIMA_BOLA; numero++) {
+            if (!bolas.contains(numero)) {
+                disponibles.add(numero);
+            }
+        }
+
+        int indice = ThreadLocalRandom.current().nextInt(disponibles.size());
+        return guardarBola(disponibles.get(indice));
+    }
+
     synchronized RegistroBola registrarBola(int numero) {
         if (numero < 1 || numero > ULTIMA_BOLA) {
-            return new RegistroBola(ResultadoBola.FUERA_DE_RANGO, List.of());
+            return new RegistroBola(ResultadoBola.FUERA_DE_RANGO, numero, List.of());
+        }
+        if (sorteoAutomatico) {
+            return new RegistroBola(ResultadoBola.SORTEO_ACTIVO, numero, List.of());
         }
         if (bolas.isEmpty() && !hayCartones()) {
-            return new RegistroBola(ResultadoBola.SIN_CARTONES, List.of());
+            return new RegistroBola(ResultadoBola.SIN_CARTONES, numero, List.of());
         }
-        if (!bolas.add(numero)) {
-            return new RegistroBola(ResultadoBola.REPETIDA, List.of());
+        if (bolas.contains(numero)) {
+            return new RegistroBola(ResultadoBola.REPETIDA, numero, List.of());
+        }
+
+        return guardarBola(numero);
+    }
+
+    private RegistroBola guardarBola(int numero) {
+        bolas.add(numero);
+        if (bolas.size() == ULTIMA_BOLA) {
+            sorteoAutomatico = false;
         }
 
         List<InetSocketAddress> destinos = new ArrayList<>();
@@ -70,7 +120,7 @@ final class Sala {
                 destinos.add(jugador.destinoUdp);
             }
         }
-        return new RegistroBola(ResultadoBola.REGISTRADA, List.copyOf(destinos));
+        return new RegistroBola(ResultadoBola.REGISTRADA, numero, List.copyOf(destinos));
     }
 
     private boolean hayCartones() {
@@ -84,7 +134,7 @@ final class Sala {
 
     synchronized Compra comprar(String alias) {
         Jugador jugador = jugadores.get(alias);
-        if (!bolas.isEmpty()) {
+        if (partidaEnCurso()) {
             return new Compra(ResultadoCompra.PARTIDA_EN_CURSO, null, jugador.saldo);
         }
         if (jugador.saldo < PRECIO_CARTON) {
@@ -104,7 +154,7 @@ final class Sala {
     }
 
     synchronized ResultadoCanto validarCanto(String alias, int idCarton, boolean esBingo) {
-        if (bolas.isEmpty()) {
+        if (!partidaEnCurso()) {
             return ResultadoCanto.PARTIDA_NO_INICIADA;
         }
 
@@ -118,8 +168,12 @@ final class Sala {
         return ResultadoCanto.CARTON_NO_PROPIO;
     }
 
+    enum ResultadoInicio {
+        INICIADO, SORTEO_ACTIVO, SIN_CARTONES, SIN_BOLAS
+    }
+
     enum ResultadoBola {
-        REGISTRADA, FUERA_DE_RANGO, REPETIDA, SIN_CARTONES
+        REGISTRADA, FUERA_DE_RANGO, REPETIDA, SIN_CARTONES, SORTEO_ACTIVO
     }
 
     enum ResultadoCompra {
@@ -132,7 +186,7 @@ final class Sala {
 
     record Estado(boolean jugando, List<String> jugadores) {}
 
-    record RegistroBola(ResultadoBola resultado, List<InetSocketAddress> destinos) {}
+    record RegistroBola(ResultadoBola resultado, int numero, List<InetSocketAddress> destinos) {}
 
     record Compra(ResultadoCompra resultado, Carton carton, int saldo) {}
 

@@ -70,6 +70,8 @@ public final class ClienteBingo {
             System.out.println("2. Ver mis cartones");
             System.out.println("3. Ver estado de la sala");
             System.out.println("4. Ver bolas");
+            System.out.println("5. Cantar línea");
+            System.out.println("6. Cantar bingo");
             System.out.println("0. Salir");
             System.out.print("Seleccione que quiere hacer: ");
 
@@ -98,6 +100,14 @@ public final class ClienteBingo {
                 case "4": {
                     String bolas = conexion.enviar("BOLAS");
                     mostrarBolas(bolas);
+                    break;
+                }
+                case "5": {
+                    cantar(teclado, conexion, "LINEA");
+                    break;
+                }
+                case "6": {
+                    cantar(teclado, conexion, "BINGO");
                     break;
                 }
                 default: {
@@ -180,4 +190,60 @@ public final class ClienteBingo {
 
         System.out.println("Bolas (" + partes[1] + " bolas en total): " + partes[2].replace(" ", ", "));
     }
+
+    private static void cantar(Scanner teclado, ConexionTcp conexion, String comando) throws IOException {
+        System.out.print("ID del cartón (puedes verlo en la opción 2): ");
+
+        if (!teclado.hasNextLine()) {
+            return;
+        }
+
+        int idCarton;
+        try {
+            idCarton = Integer.parseInt(teclado.nextLine().strip());
+        } catch (NumberFormatException e) {
+            System.out.println("El ID del cartón no es un entero.");
+            return;
+        }
+
+        if (idCarton <= 0) {
+            System.out.println("El ID del cartón no es positivo.");
+            return;
+        }
+
+        String respuesta = conexion.enviar(comando + " " + idCarton);
+        boolean esBingo = comando.equals("BINGO");
+        if (respuesta.equals("OK " + comando + " " + idCarton)) {
+            if (esBingo) {
+                System.out.println("¡Bingo válido en el cartón " + idCarton + "!");
+            } else {
+                System.out.println("Has cantado línea en al cartón " + idCarton + "!");
+            }
+            return;
+        }
+
+        switch (respuesta) {
+            case "ERROR PARTIDA_NO_INICIADA": {
+                System.out.println("La partida todavía no ha empezado.");
+                break;
+            }
+            case "ERROR CARTON_NO_PROPIO": {
+                System.out.println("El cartón con ese ID no es tuyo.");
+                break;
+            }
+            case "ERROR CANTO_INCOMPLETO": {
+                if (esBingo) {
+                    System.out.println("Aún no puedes cantar bingo: falta completar el cartón.");
+                } else {
+                    System.out.println("Aún no puedes cantar línea.");
+                }
+                break;
+            }
+            default: {
+                System.out.println(respuesta);
+                break;
+            }
+        }
+    }
+
 }

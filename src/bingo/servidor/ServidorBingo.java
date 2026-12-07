@@ -9,21 +9,29 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public final class ServidorBingo {
 
     private static final String HOST = "127.0.0.1";
     private static final int PUERTO = 5050;
     private static final int HILOS_CLIENTE = 2;
+    private static final int SEGUNDOS_ENTRE_BOLAS = 3;
 
     public static void main(String[] args) {
         Sala sala = new Sala("1");
         try (ExecutorService pool = Executors.newFixedThreadPool(HILOS_CLIENTE);
              ServerSocket servidor = new ServerSocket(PUERTO, 1, InetAddress.getByName(HOST));
-             EmisorUdp emisor = new EmisorUdp()) {
+             EmisorUdp emisor = new EmisorUdp();
+             ScheduledExecutorService reloj = Executors.newSingleThreadScheduledExecutor()) {
             System.out.printf("Servidor Bingo escuchando en %s:%d%n", HOST, PUERTO);
             System.out.println("Sorteo manual: escribe un número del 1 al 90, por ejemplo 78 o BOLA 78.");
-            Thread consola = new Thread(() -> leerConsola(sala, emisor), "bolas-manuales");
+            System.out.println("Sorteo automático: escribe INICIAR después de comprar un cartón.");
+            reloj.scheduleWithFixedDelay(() -> sortearBola(sala, emisor),
+                    SEGUNDOS_ENTRE_BOLAS, SEGUNDOS_ENTRE_BOLAS, TimeUnit.SECONDS);
+
+            Thread consola = new Thread(() -> leerConsola(sala, emisor), "consola-servidor");
             consola.setDaemon(true);
             consola.start();
 
@@ -54,7 +62,7 @@ public final class ServidorBingo {
             String linea;
             while ((linea = entrada.readLine()) != null) {
                 if (!linea.isBlank()) {
-                    procesarOrdenBola(linea.strip(), sala, emisor);
+                    procesarOrden(linea.strip(), sala, emisor);
                 }
             }
         } catch (IOException e) {
@@ -62,7 +70,17 @@ public final class ServidorBingo {
         }
     }
 
-    private static void procesarOrdenBola(String linea, Sala sala, EmisorUdp emisor) {
+    private static void procesarOrden(String linea, Sala sala, EmisorUdp emisor) {
+        if (linea.equals("INICIAR")) {
+            switch (sala.iniciarSorteo()) {
+                case INICIADO -> System.out.println("OK INICIAR");
+                case SORTEO_ACTIVO -> System.out.println("ERROR SORTEO_ACTIVO");
+                case SIN_CARTONES -> System.out.println("ERROR SIN_CARTONES");
+                case SIN_BOLAS -> System.out.println("ERROR SIN_BOLAS");
+            }
+            return;
+        }
+
         String[] partes = linea.split("\\s+", 2);
         String textoNumero = linea;
         if (partes.length == 2 && partes[0].equals("BOLA")) {
@@ -77,15 +95,26 @@ public final class ServidorBingo {
             return;
         }
 
-        Sala.RegistroBola registro = sala.registrarBola(numero);
+        responderBola(sala.registrarBola(numero), emisor);
+    }
+
+    private static void sortearBola(Sala sala, EmisorUdp emisor) {
+        Sala.RegistroBola registro = sala.sacarBolaAutomatica();
+        if (registro != null) {
+            responderBola(registro, emisor);
+        }
+    }
+
+    private static void responderBola(Sala.RegistroBola registro, EmisorUdp emisor) {
         switch (registro.resultado()) {
             case REGISTRADA -> {
-                System.out.println("OK BOLA " + numero);
-                emisor.enviarBola(numero, registro.destinos());
+                System.out.println("OK BOLA " + registro.numero());
+                emisor.enviarBola(registro.numero(), registro.destinos());
             }
             case FUERA_DE_RANGO -> System.out.println("ERROR BOLA_FUERA_DE_RANGO");
             case REPETIDA -> System.out.println("ERROR BOLA_REPETIDA");
             case SIN_CARTONES -> System.out.println("ERROR SIN_CARTONES");
+            case SORTEO_ACTIVO -> System.out.println("ERROR SORTEO_ACTIVO");
         }
     }
 
