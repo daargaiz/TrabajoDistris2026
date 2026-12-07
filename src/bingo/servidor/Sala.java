@@ -1,5 +1,6 @@
 package bingo.servidor;
 
+import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -48,17 +49,28 @@ final class Sala {
         return List.copyOf(bolas);
     }
 
-    synchronized ResultadoBola registrarBola(int numero) {
+    synchronized void registrarDestinoUdp(String alias, InetSocketAddress destino) {
+        jugadores.get(alias).destinoUdp = destino;
+    }
+
+    synchronized RegistroBola registrarBola(int numero) {
         if (numero < 1 || numero > ULTIMA_BOLA) {
-            return ResultadoBola.FUERA_DE_RANGO;
+            return new RegistroBola(ResultadoBola.FUERA_DE_RANGO, List.of());
         }
         if (bolas.isEmpty() && !hayCartones()) {
-            return ResultadoBola.SIN_CARTONES;
+            return new RegistroBola(ResultadoBola.SIN_CARTONES, List.of());
         }
         if (!bolas.add(numero)) {
-            return ResultadoBola.REPETIDA;
+            return new RegistroBola(ResultadoBola.REPETIDA, List.of());
         }
-        return ResultadoBola.REGISTRADA;
+
+        List<InetSocketAddress> destinos = new ArrayList<>();
+        for (Jugador jugador : jugadores.values()) {
+            if (jugador.destinoUdp != null) {
+                destinos.add(jugador.destinoUdp);
+            }
+        }
+        return new RegistroBola(ResultadoBola.REGISTRADA, List.copyOf(destinos));
     }
 
     private boolean hayCartones() {
@@ -120,6 +132,8 @@ final class Sala {
 
     record Estado(boolean jugando, List<String> jugadores) {}
 
+    record RegistroBola(ResultadoBola resultado, List<InetSocketAddress> destinos) {}
+
     record Compra(ResultadoCompra resultado, Carton carton, int saldo) {}
 
     record Inventario(int saldo, List<Carton> cartones) {}
@@ -127,5 +141,6 @@ final class Sala {
     private static final class Jugador {
         private int saldo = SALDO_INICIAL;
         private final List<Carton> cartones = new ArrayList<>();
+        private InetSocketAddress destinoUdp;
     }
 }

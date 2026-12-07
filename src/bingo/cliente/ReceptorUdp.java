@@ -15,6 +15,10 @@ final class ReceptorUdp implements Runnable, Closeable {
         socket = new DatagramSocket(puerto);
     }
 
+    int puerto() {
+        return socket.getLocalPort();
+    }
+
     public void run() {
         byte[] datos = new byte[TAM_BUFFER];
 
@@ -24,12 +28,28 @@ final class ReceptorUdp implements Runnable, Closeable {
                 socket.receive(paquete);
 
                 String mensaje = new String(datos, 0, paquete.getLength());
-                System.out.println(mensaje);
+                mostrarBola(mensaje);
             }
         } catch (IOException e) {
             if (!socket.isClosed()) {
                 System.err.println("Error al recibir por UDP: " + e.getMessage());
             }
+        }
+    }
+
+    private static void mostrarBola(String mensaje) {
+        String prefijo = "BOLA ";
+        if (!mensaje.startsWith(prefijo)) {
+            return;
+        }
+
+        try {
+            int numero = Integer.parseInt(mensaje.substring(prefijo.length()));
+            if (numero >= 1 && numero <= 90) {
+                System.out.println("\nBola: " + numero);
+            }
+        } catch (NumberFormatException e) {
+            // Si no es un número de bola, ignoramos el aviso.
         }
     }
 

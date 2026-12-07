@@ -1,6 +1,7 @@
 package bingo.cliente;
 
 import java.io.IOException;
+import java.net.SocketException;
 import java.util.Scanner;
 
 public final class ClienteBingo {
@@ -31,7 +32,7 @@ public final class ClienteBingo {
                 return;
             }
 
-            menu(teclado, conexion);
+            menuConAvisosUdp(teclado, conexion);
             System.out.println(conexion.enviar("SALIR"));
 
         } catch (IOException e) {
@@ -41,11 +42,34 @@ public final class ClienteBingo {
 
     }
 
+    private static void menuConAvisosUdp(Scanner teclado, ConexionTcp conexion) throws IOException {
+        ReceptorUdp receptor;
+        try {
+            receptor = new ReceptorUdp(0);
+        } catch (SocketException e) {
+            System.out.println("Avisos UDP no disponibles. Usa la opción 4.");
+            menu(teclado, conexion);
+            return;
+        }
+
+        try (receptor) {
+            String respuesta = conexion.enviar("UDP " + receptor.puerto());
+            if (respuesta.equals("OK UDP")) {
+                Thread hilo = new Thread(receptor, "avisos-udp");
+                hilo.start();
+            } else {
+                System.out.println("Avisos UDP no disponibles. Usa la opción 4.");
+            }
+            menu(teclado, conexion);
+        }
+    }
+
     private static void menu(Scanner teclado, ConexionTcp conexion) throws IOException {
         while (true) {
             System.out.println("1. Comprar un cartón");
             System.out.println("2. Ver mis cartones");
             System.out.println("3. Ver estado de la sala");
+            System.out.println("4. Ver bolas");
             System.out.println("0. Salir");
             System.out.print("Seleccione que quiere hacer: ");
 
@@ -69,6 +93,11 @@ public final class ClienteBingo {
                 case "3": {
                     String estado = conexion.enviar("ESTADO");
                     mostrarEstado(estado);
+                    break;
+                }
+                case "4": {
+                    String bolas = conexion.enviar("BOLAS");
+                    mostrarBolas(bolas);
                     break;
                 }
                 default: {
@@ -135,5 +164,20 @@ public final class ClienteBingo {
             lineaJugadores += " (" + partes[6].replace(" ", ", ") + ")";
         }
         System.out.println(lineaJugadores);
+    }
+
+    private static void mostrarBolas(String respuesta) {
+        if (respuesta.equals("BOLAS 0")) {
+            System.out.println("No ha salido ninguna bola aún.");
+            return;
+        }
+
+        String[] partes = respuesta.split(" ", 3);
+        if (partes.length != 3 || !partes[0].equals("BOLAS")) {
+            System.out.println(respuesta);
+            return;
+        }
+
+        System.out.println("Bolas (" + partes[1] + " bolas en total): " + partes[2].replace(" ", ", "));
     }
 }

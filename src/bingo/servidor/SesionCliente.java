@@ -5,6 +5,7 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -53,6 +54,9 @@ final class SesionCliente {
         if (comando.equals("ENTRAR")) {
             return entrar(argumento);
         }
+        if (comando.equals("UDP")) {
+            return registrarUdp(argumento);
+        }
         if (comando.equals("LINEA") || comando.equals("BINGO")) {
             return cantar(comando, argumento);
         }
@@ -95,6 +99,25 @@ final class SesionCliente {
         }
         enSala = true;
         return "OK SALA " + sala.id();
+    }
+
+    private String registrarUdp(String argumento) {
+        if (!enSala) {
+            return "ERROR NO_EN_SALA";
+        }
+
+        int puerto;
+        try {
+            puerto = Integer.parseInt(argumento);
+        } catch (NumberFormatException e) {
+            return "ERROR PUERTO_UDP_INVALIDO";
+        }
+        if (puerto < 1 || puerto > 65535) {
+            return "ERROR PUERTO_UDP_INVALIDO";
+        }
+
+        sala.registrarDestinoUdp(alias, new InetSocketAddress(cliente.getInetAddress(), puerto));
+        return "OK UDP";
     }
 
     private String consultarEstado() {
