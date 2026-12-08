@@ -14,6 +14,7 @@ import java.util.Map;
 final class SesionCliente {
     private final Socket cliente;
     private final Map<String, Sala> salas;
+    private final Sala.Saldo saldo = new Sala.Saldo();
     private String alias;
     private Sala sala;
 
@@ -69,6 +70,7 @@ final class SesionCliente {
             case "SALAS" -> listarSalas();
             case "SALIR_SALA" -> salirSala();
             case "ESTADO" -> consultarEstado();
+            case "RONDA" -> consultarRonda();
             case "BOLAS" -> consultarBolas();
             case "COMPRAR" -> comprarCarton();
             case "CARTONES" -> consultarCartones();
@@ -105,7 +107,7 @@ final class SesionCliente {
         if (sala != null) {
             return "ERROR YA_EN_SALA";
         }
-        if (!elegida.entrar(alias)) {
+        if (!elegida.entrar(alias, saldo)) {
             return "ERROR ALIAS_OCUPADO";
         }
         sala = elegida;
@@ -154,17 +156,39 @@ final class SesionCliente {
             return "ERROR NO_EN_SALA";
         }
         Sala.Estado estado = sala.estado();
-        String fase = estado.jugando() ? "JUGANDO" : "ESPERANDO";
         List<String> jugadores = estado.jugadores();
-        return "ESTADO " + fase + " SALA " + sala.id() + " JUGADORES " + jugadores.size()
+        return "ESTADO " + estado.fase() + " SALA " + sala.id() + " JUGADORES " + jugadores.size()
                 + " " + String.join(" ", jugadores);
+    }
+
+    private String consultarRonda() {
+        if (sala == null) {
+            return "ERROR NO_EN_SALA";
+        }
+        Sala.Ronda ronda = sala.ronda(alias);
+        // RONDA <id> <fase> <segundos> SALDO <saldo> LINEA <n> [alias créditos] BINGO ... BOLAS ...
+        StringBuilder respuesta = new StringBuilder("RONDA ").append(ronda.partida()).append(' ')
+                .append(ronda.fase()).append(' ').append(ronda.segundos()).append(" SALDO ").append(ronda.saldo());
+        anexarPremios(respuesta, "LINEA", ronda.linea());
+        anexarPremios(respuesta, "BINGO", ronda.bingo());
+        return respuesta.append(' ').append(representarBolas(ronda.bolas())).toString();
+    }
+
+    private static void anexarPremios(StringBuilder respuesta, String tipo, List<Sala.Premio> premios) {
+        respuesta.append(' ').append(tipo).append(' ').append(premios.size());
+        for (Sala.Premio premio : premios) {
+            respuesta.append(' ').append(premio.alias()).append(' ').append(premio.creditos());
+        }
     }
 
     private String consultarBolas() {
         if (sala == null) {
             return "ERROR NO_EN_SALA";
         }
-        List<Integer> bolas = sala.bolas();
+        return representarBolas(sala.bolas());
+    }
+
+    private static String representarBolas(List<Integer> bolas) {
         StringBuilder respuesta = new StringBuilder("BOLAS ").append(bolas.size());
         for (int numero : bolas) {
             respuesta.append(' ').append(numero);
@@ -181,6 +205,7 @@ final class SesionCliente {
             case COMPRADA -> "OK COMPRA SALDO " + compra.saldo() + " CARTON " + representar(compra.carton());
             case SIN_SALDO -> "ERROR SIN_SALDO";
             case PARTIDA_EN_CURSO -> "ERROR PARTIDA_EN_CURSO";
+            case PARTIDA_TERMINADA -> "ERROR PARTIDA_TERMINADA";
         };
     }
 
@@ -213,12 +238,14 @@ final class SesionCliente {
         }
 
         boolean esBingo = comando.equals("BINGO");
-        Sala.ResultadoCanto resultado = sala.validarCanto(alias, idCarton, esBingo);
+        Sala.ResultadoCanto resultado = sala.cantar(alias, idCarton, esBingo);
         return switch (resultado) {
             case VALIDO -> "OK " + comando + " " + idCarton;
             case PARTIDA_NO_INICIADA -> "ERROR PARTIDA_NO_INICIADA";
             case CARTON_NO_PROPIO -> "ERROR CARTON_NO_PROPIO";
             case INCOMPLETO -> "ERROR CANTO_INCOMPLETO";
+            case LINEA_YA_RESUELTA -> "ERROR LINEA_YA_RESUELTA";
+            case PARTIDA_TERMINADA -> "ERROR PARTIDA_TERMINADA";
         };
     }
 

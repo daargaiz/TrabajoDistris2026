@@ -16,15 +16,18 @@ import java.util.function.Consumer;
 public class interfazCliente {
     private static final String HOST = "127.0.0.1";
     private static final int PUERTO = 5050;
-    private static final int ESPERA_AVISOS_MS = 5000;
+    private static final int REVISION_RONDA_MS = 1000;
 
     private final CardLayout vistas = new CardLayout();
     private final JPanel contenido = new JPanel(vistas);
     private final JTextField campoAlias = new JTextField(16);
     private final JLabel jugador = new JLabel();
     private final JLabel tituloSala = new JLabel();
+    private final JLabel estadoSala = new JLabel("Estado: —");
     private final JLabel saldoSala = new JLabel("Saldo: —");
     private final JLabel ultimaBola = new JLabel("—", SwingConstants.CENTER);
+    private final JLabel resultadoLinea = new JLabel("Línea: —");
+    private final JLabel resultadoBingo = new JLabel("Bingo: —");
     private final JPanel espacioCarton = new JPanel(new BorderLayout());
     private final JLabel avisoEntrada = new JLabel();
     private final JLabel avisoSalas = new JLabel();
@@ -40,9 +43,11 @@ public class interfazCliente {
     private final JButton botonHistorialBolas = new JButton("Historial de bolas");
     private final JButton botonLinea = new JButton("Cantar línea");
     private final JButton botonBingo = new JButton("Cantar bingo");
-    private final Timer revisarAvisos = new Timer(ESPERA_AVISOS_MS, evento -> recuperarBolas());
+    private final Timer revisarRonda = new Timer(REVISION_RONDA_MS, evento -> consultarRonda(false));
     private ConexionLobby conexion;
     private ReceptorSalaUdp receptorBolas;
+    private String idSala;
+    private ConexionLobby.Ronda rondaSala;
     private List<Integer> bolasSala = List.of();
     private boolean peticionEnCurso;
 
@@ -106,7 +111,7 @@ public class interfazCliente {
         JPanel cabecera = new JPanel(new GridLayout(0, 1));
         cabecera.add(tituloSala);
         JPanel datosSala = new JPanel(new GridLayout(1, 2));
-        datosSala.add(new JLabel("Estado: —"));
+        datosSala.add(estadoSala);
         datosSala.add(saldoSala);
         cabecera.add(datosSala);
         sala.add(cabecera, BorderLayout.NORTH);
@@ -120,7 +125,8 @@ public class interfazCliente {
         ultimaBola.setFont(ultimaBola.getFont().deriveFont(Font.BOLD, 24f));
         resumen.add(ultimaBola, BorderLayout.CENTER);
         JPanel mensajes = new JPanel(new GridLayout(0, 1));
-        mensajes.add(new JLabel("Resultado de la ronda: pendiente del servidor"));
+        mensajes.add(resultadoLinea);
+        mensajes.add(resultadoBingo);
         mensajes.add(avisoSala);
         resumen.add(mensajes, BorderLayout.SOUTH);
         pie.add(resumen, BorderLayout.NORTH);
@@ -129,10 +135,7 @@ public class interfazCliente {
         JPanel filaCartones = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JPanel filaCantos = new JPanel(new FlowLayout(FlowLayout.LEFT));
         botonComprar.addActionListener(evento -> comprarCarton());
-        botonHistorialBolas.addActionListener(evento -> consultar(avisoSala, () -> conexion.consultarBolas(), bolas -> {
-            actualizarBolas(bolas);
-            SwingUtilities.invokeLater(this::mostrarHistorialBolas);
-        }));
+        botonHistorialBolas.addActionListener(evento -> consultarRonda(true));
         botonLinea.addActionListener(evento -> cantar(false));
         botonBingo.addActionListener(evento -> cantar(true));
         botonVolverASalas.addActionListener(evento -> salirDeSala());
@@ -181,31 +184,27 @@ public class interfazCliente {
         }
 
         consultar(avisoSalas, () -> cargarSala(id), datos -> {
-            if (datos.inventario() == null) {
+            if (datos.ronda() == null) {
                 avisoSalas.setText(datos.respuesta());
                 return;
             }
-            tituloSala.setText("Sala " + id);
             reiniciarVistaSala();
-            saldoSala.setText("Saldo: " + datos.inventario().saldo() + " créditos");
-            for (ConexionLobby.Carton carton : datos.inventario().cartones()) {
-                agregarCarton(carton.id(), carton.numeros());
-            }
-            actualizarBolas(datos.bolas());
+            idSala = id;
+            mostrarRonda(datos.ronda());
             vistas.show(contenido, "sala");
             iniciarAvisos(datos.avisos());
+            revisarRonda.start();
         });
     }
 
     private DatosSala cargarSala(String id) throws IOException {
         String respuesta = conexion.entrarSala(id);
         if (!respuesta.equals("OK SALA " + id)) {
-            return new DatosSala(respuesta, null, List.of(), null);
+            return new DatosSala(respuesta, null, null);
         }
-        ConexionLobby.Inventario inventario = conexion.consultarCartones();
         ReceptorSalaUdp avisos = conexion.abrirAvisos(id);
         try {
-            return new DatosSala(respuesta, inventario, conexion.consultarBolas(), avisos);
+            return new DatosSala(respuesta, leerRonda(0), avisos);
         } catch (IOException e) {
             if (avisos != null) {
                 avisos.close();
@@ -238,6 +237,10 @@ public class interfazCliente {
                 }
                 case "ERROR PARTIDA_EN_CURSO": {
                     avisoSala.setText("La partida ya ha empezado: no se pueden comprar cartones.");
+                    break;
+                }
+                case "ERROR PARTIDA_TERMINADA": {
+                    avisoSala.setText("La ronda ha acabado. Espera a que se abra la siguiente.");
                     break;
                 }
                 default: {
@@ -292,29 +295,75 @@ public class interfazCliente {
         JOptionPane.showMessageDialog(contenido, new JScrollPane(historial), "Historial de bolas", JOptionPane.PLAIN_MESSAGE);
     }
 
+    private void consultarRonda(boolean abrirHistorial) {
+        if (rondaSala == null) {
+            return;
+        }
+        long partida = rondaSala.partida();
+        consultar(abrirHistorial ? avisoSala : null, () -> leerRonda(partida), datos -> {
+            mostrarRonda(datos);
+            if (abrirHistorial) {
+                SwingUtilities.invokeLater(this::mostrarHistorialBolas);
+            }
+        });
+    }
+
+    private DatosRonda leerRonda(long partidaAnterior) throws IOException {
+        ConexionLobby.Ronda ronda = conexion.consultarRonda();
+        if (ronda.partida() != partidaAnterior) {
+            return new DatosRonda(ronda, conexion.consultarCartones());
+        }
+        return new DatosRonda(ronda, null);
+    }
+
+    private void mostrarRonda(DatosRonda datos) {
+        rondaSala = datos.ronda();
+        if (datos.cartonesNuevos() != null) {
+            limpiarCartonesYBolas();
+            for (ConexionLobby.Carton carton : datos.cartonesNuevos()) {
+                agregarCarton(carton.id(), carton.numeros());
+            }
+            avisoSala.setText("");
+        }
+
+        tituloSala.setText("Sala " + idSala + " · Ronda " + rondaSala.partida());
+        estadoSala.setText(switch (rondaSala.fase()) {
+            case ESPERANDO -> "Esperando cartones";
+            case CUENTA_ATRAS -> "Empieza en " + rondaSala.segundos() + " s";
+            case JUGANDO -> "En juego";
+            case FINALIZADA -> "Ronda terminada";
+        });
+        saldoSala.setText("Saldo: " + rondaSala.saldo() + " créditos");
+        actualizarBolas(rondaSala.bolas());
+        mostrarPremios(resultadoLinea, "Línea", rondaSala.linea());
+        mostrarPremios(resultadoBingo, "Bingo", rondaSala.bingo());
+    }
+
+    private void mostrarPremios(JLabel etiqueta, String tipo, List<ConexionLobby.Premio> premios) {
+        String sinPremio = rondaSala.fase() == ConexionLobby.Fase.FINALIZADA ? "sin ganador" : "pendiente";
+        StringJoiner nombres = new StringJoiner(", ").setEmptyValue(sinPremio);
+        for (ConexionLobby.Premio premio : premios) {
+            nombres.add(premio.alias() + " (+" + premio.creditos() + " cr.)");
+        }
+        etiqueta.setText(tipo + ": " + nombres);
+        etiqueta.setToolTipText(etiqueta.getText());
+    }
+
     private void iniciarAvisos(ReceptorSalaUdp nuevo) {
         receptorBolas = nuevo;
-        revisarAvisos.restart();
         if (nuevo == null) {
             avisoSala.setText("UDP no disponible: consultando las bolas por TCP.");
             return;
         }
-        nuevo.iniciar(bolas -> SwingUtilities.invokeLater(() -> {
-            if (receptorBolas == nuevo && bolas.size() > bolasSala.size()) {
+        nuevo.iniciar((partida, bolas) -> SwingUtilities.invokeLater(() -> {
+            if (receptorBolas == nuevo && rondaSala != null && rondaSala.partida() == partida) {
                 actualizarBolas(bolas);
-                revisarAvisos.restart();
             }
         }));
     }
 
-    private void recuperarBolas() {
-        if (revisarAvisos.isRunning() && conexion != null) {
-            consultar(null, () -> conexion.consultarBolas(), this::actualizarBolas);
-        }
-    }
-
     private void detenerAvisos() {
-        revisarAvisos.stop();
+        revisarRonda.stop();
         if (receptorBolas != null) {
             receptorBolas.close();
             receptorBolas = null;
@@ -333,7 +382,7 @@ public class interfazCliente {
         String comando = bingo ? "BINGO" : "LINEA";
         if (respuesta.equals("OK " + comando + " " + id)) {
             String canto = bingo ? "Bingo válido" : "Línea válida";
-            avisoSala.setText(canto + " en el cartón " + id + ".");
+            avisoSala.setText(canto + " en el cartón " + id + ". El premio se confirma en el resultado.");
             return;
         }
         switch (respuesta) {
@@ -349,6 +398,14 @@ public class interfazCliente {
                 avisoSala.setText("Ese cartón no es tuyo.");
                 break;
             }
+            case "ERROR LINEA_YA_RESUELTA": {
+                avisoSala.setText("La línea ya se ha repartido.");
+                break;
+            }
+            case "ERROR PARTIDA_TERMINADA": {
+                avisoSala.setText("La ronda ya ha terminado.");
+                break;
+            }
             default: {
                 avisoSala.setText(respuesta);
                 break;
@@ -358,12 +415,21 @@ public class interfazCliente {
 
     private void reiniciarVistaSala() {
         detenerAvisos();
+        idSala = null;
+        rondaSala = null;
+        limpiarCartonesYBolas();
+        estadoSala.setText("Estado: —");
+        saldoSala.setText("Saldo: —");
+        resultadoLinea.setText("Línea: —");
+        resultadoBingo.setText("Bingo: —");
+        avisoSala.setText("");
+    }
+
+    private void limpiarCartonesYBolas() {
         bolasSala = List.of();
         ultimaBola.setText("—");
         cartones.clear();
         selectorCartones.removeAllItems();
-        saldoSala.setText("Saldo: —");
-        avisoSala.setText("");
         mostrarCartonSeleccionado();
     }
 
@@ -436,16 +502,18 @@ public class interfazCliente {
         botonElegirSala.setEnabled(habilitados);
         botonVolver.setEnabled(habilitados);
         botonVolverASalas.setEnabled(habilitados);
-        botonComprar.setEnabled(habilitados);
+        botonComprar.setEnabled(habilitados && rondaSala != null
+                && (rondaSala.fase() == ConexionLobby.Fase.ESPERANDO || rondaSala.fase() == ConexionLobby.Fase.CUENTA_ATRAS));
         botonHistorialBolas.setEnabled(habilitados);
         habilitarCantos(habilitados);
     }
 
     private void habilitarCantos(boolean habilitados) {
-        boolean hayCarton = habilitados && selectorCartones.getSelectedItem() != null;
+        boolean hayCarton = selectorCartones.getSelectedItem() != null;
         selectorCartones.setEnabled(hayCarton);
-        botonLinea.setEnabled(hayCarton);
-        botonBingo.setEnabled(hayCarton);
+        boolean jugando = habilitados && hayCarton && rondaSala != null && rondaSala.fase() == ConexionLobby.Fase.JUGANDO;
+        botonLinea.setEnabled(jugando && rondaSala.linea().isEmpty());
+        botonBingo.setEnabled(jugando);
     }
 
     private static JPanel crearCartonDeEjemplo() {
@@ -486,6 +554,7 @@ public class interfazCliente {
         return carton;
     }
 
-    private record DatosSala(String respuesta, ConexionLobby.Inventario inventario, List<Integer> bolas,
-                             ReceptorSalaUdp avisos) {}
+    private record DatosRonda(ConexionLobby.Ronda ronda, List<ConexionLobby.Carton> cartonesNuevos) {}
+
+    private record DatosSala(String respuesta, DatosRonda ronda, ReceptorSalaUdp avisos) {}
 }

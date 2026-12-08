@@ -21,7 +21,7 @@ public final class ServidorBingo {
     private static final int PUERTO = 5050;
     private static final int SALAS_INICIALES = 2;
     private static final int HILOS_CLIENTE = 8;
-    private static final int SEGUNDOS_ENTRE_BOLAS = 3;
+    private static final int REVISION_SALAS_MS = 200;
 
     public static void main(String[] args) {
         int cantidad = leerCantidadSalas(args);
@@ -37,10 +37,11 @@ public final class ServidorBingo {
             System.out.printf("Servidor Bingo escuchando en %s:%d%n", HOST, PUERTO);
             System.out.println("Salas disponibles: " + String.join(", ", salas.keySet()));
             System.out.println("Sorteo manual: un número solo o BOLA [sala] <numero>.");
-            System.out.println("Sorteo automático: INICIAR [sala]. Sin indicar sala, se usa la 1.");
+            System.out.println("La primera compra inicia la cuenta atrás. INICIAR [sala] permite saltarla.");
+            System.out.println("Después de terminar: NUEVA [sala] abre otra ronda.");
             for (Sala sala : salas.values()) {
                 reloj.scheduleWithFixedDelay(() -> sortearBola(sala, emisor),
-                        SEGUNDOS_ENTRE_BOLAS, SEGUNDOS_ENTRE_BOLAS, TimeUnit.SECONDS);
+                        REVISION_SALAS_MS, REVISION_SALAS_MS, TimeUnit.MILLISECONDS);
             }
 
             Thread consola = new Thread(() -> leerConsola(salas, emisor), "consola-servidor");
@@ -106,15 +107,20 @@ public final class ServidorBingo {
 
     private static void procesarOrden(String linea, Map<String, Sala> salas, EmisorUdp emisor) {
         String[] partes = linea.split("\\s+");
-        if (partes[0].equals("INICIAR")) {
+        if (partes[0].equals("INICIAR") || partes[0].equals("NUEVA")) {
             if (partes.length > 2) {
-                System.out.println("ERROR USO: INICIAR [sala]");
+                System.out.println("ERROR USO: " + partes[0] + " [sala]");
                 return;
             }
             String idSala = partes.length == 2 ? partes[1] : "1";
             Sala sala = buscarSala(salas, idSala);
             if (sala != null) {
-                iniciarSorteo(sala);
+                if (partes[0].equals("INICIAR")) {
+                    iniciarSorteo(sala);
+                } else {
+                    String resultado = sala.nuevaPartida() ? "OK NUEVA" : "ERROR PARTIDA_NO_TERMINADA";
+                    System.out.println(resultado + " SALA " + sala.id());
+                }
             }
             return;
         }
@@ -161,7 +167,8 @@ public final class ServidorBingo {
             case INICIADO -> System.out.println("OK INICIAR" + contexto);
             case SORTEO_ACTIVO -> System.out.println("ERROR SORTEO_ACTIVO" + contexto);
             case SIN_CARTONES -> System.out.println("ERROR SIN_CARTONES" + contexto);
-            case SIN_BOLAS -> System.out.println("ERROR SIN_BOLAS" + contexto);
+            case CANTOS_EN_CURSO -> System.out.println("ERROR CANTOS_EN_CURSO" + contexto);
+            case PARTIDA_TERMINADA -> System.out.println("ERROR PARTIDA_TERMINADA" + contexto);
         }
     }
 
@@ -183,6 +190,8 @@ public final class ServidorBingo {
             case REPETIDA -> System.out.println("ERROR BOLA_REPETIDA" + contexto);
             case SIN_CARTONES -> System.out.println("ERROR SIN_CARTONES" + contexto);
             case SORTEO_ACTIVO -> System.out.println("ERROR SORTEO_ACTIVO" + contexto);
+            case CANTOS_EN_CURSO -> System.out.println("ERROR CANTOS_EN_CURSO" + contexto);
+            case PARTIDA_TERMINADA -> System.out.println("ERROR PARTIDA_TERMINADA" + contexto);
         }
     }
 

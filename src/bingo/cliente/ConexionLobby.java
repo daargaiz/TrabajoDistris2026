@@ -93,17 +93,56 @@ public final class ConexionLobby implements Closeable {
         }
     }
 
-    public List<Integer> consultarBolas() throws IOException {
-        String[] partes = enviar("BOLAS").split(" ");
+    public Ronda consultarRonda() throws IOException {
+        String[] partes = enviar("RONDA").split(" ");
         try {
-            if (partes.length < 2 || !partes[0].equals("BOLAS")) {
-                throw new IOException("No se pudo leer el historial de bolas.");
-            }
-            return leerBolas(partes, 1);
+            return leerRonda(partes);
         } catch (IOException e) {
             cerrarTrasError(conexion, e);
             throw e;
         }
+    }
+
+    private static Ronda leerRonda(String[] partes) throws IOException {
+        if (partes.length < 12 || !partes[0].equals("RONDA") || !partes[4].equals("SALDO")) {
+            throw new IOException("No se pudo leer el estado de la ronda.");
+        }
+        try {
+            long partida = Long.parseLong(partes[1]);
+            Fase fase = Fase.valueOf(partes[2]);
+            int segundos = Integer.parseInt(partes[3]);
+            int saldo = Integer.parseInt(partes[5]);
+            List<Premio> linea = leerPremios(partes, 6, "LINEA");
+            int posBingo = 8 + linea.size() * 2;
+            List<Premio> bingo = leerPremios(partes, posBingo, "BINGO");
+            int posBolas = posBingo + 2 + bingo.size() * 2;
+            if (partida <= 0 || segundos < 0 || saldo < 0
+                    || posBolas + 1 >= partes.length || !partes[posBolas].equals("BOLAS")) {
+                throw new IOException("El estado de la ronda tiene datos incorrectos.");
+            }
+            return new Ronda(partida, fase, segundos, saldo, linea, bingo, leerBolas(partes, posBolas + 1));
+        } catch (IllegalArgumentException e) {
+            throw new IOException("El estado de la ronda tiene datos incorrectos.", e);
+        }
+    }
+
+    private static List<Premio> leerPremios(String[] partes, int pos, String tipo) throws IOException {
+        if (pos + 1 >= partes.length || !partes[pos].equals(tipo)) {
+            throw new IOException("Faltan los premios " + tipo + ".");
+        }
+        int cantidad = Integer.parseInt(partes[pos + 1]);
+        if (cantidad < 0 || cantidad > (partes.length - pos - 2) / 2) {
+            throw new IOException("Cantidad de premios incorrecta.");
+        }
+        List<Premio> premios = new ArrayList<>();
+        for (int i = pos + 2; i < pos + 2 + cantidad * 2; i += 2) {
+            int creditos = Integer.parseInt(partes[i + 1]);
+            if (partes[i].isEmpty() || creditos < 0) {
+                throw new IOException("Premio incorrecto.");
+            }
+            premios.add(new Premio(partes[i], creditos));
+        }
+        return List.copyOf(premios);
     }
 
     static List<Integer> leerBolas(String[] partes, int posicionCantidad) throws IOException {
@@ -126,33 +165,21 @@ public final class ConexionLobby implements Closeable {
         }
     }
 
-    public Inventario consultarCartones() throws IOException {
+    public List<Carton> consultarCartones() throws IOException {
         String[] partes = enviar("CARTONES").split(" ");
         try {
-            return leerInventario(partes);
-        } catch (IOException e) {
-            cerrarTrasError(conexion, e);
-            throw e;
-        }
-    }
-
-    private static Inventario leerInventario(String[] partes) throws IOException {
-        if (partes.length < 4 || !partes[0].equals("CARTONES") || !partes[2].equals("SALDO")) {
-            throw new IOException("No se pudo leer el inventario de cartones.");
-        }
-        try {
-            int cantidad = Integer.parseInt(partes[1]);
-            int saldo = Integer.parseInt(partes[3]);
-            if (cantidad != partes.length - 4 || saldo < 0) {
-                throw new IOException("El inventario no tiene la cantidad o el saldo esperados.");
+            if (partes.length < 4 || !partes[0].equals("CARTONES") || !partes[2].equals("SALDO")
+                    || !partes[1].equals(Integer.toString(partes.length - 4))) {
+                throw new IOException("No se pudo leer la lista de cartones.");
             }
             List<Carton> cartones = new ArrayList<>();
             for (int i = 4; i < partes.length; i++) {
                 cartones.add(leerCarton(partes[i]));
             }
-            return new Inventario(saldo, List.copyOf(cartones));
-        } catch (NumberFormatException e) {
-            throw new IOException("El inventario contiene datos incorrectos.", e);
+            return List.copyOf(cartones);
+        } catch (IOException e) {
+            cerrarTrasError(conexion, e);
+            throw e;
         }
     }
 
@@ -253,7 +280,14 @@ public final class ConexionLobby implements Closeable {
 
     public record Compra(String error, int saldo, int idCarton, int[][] numeros) {}
 
-    public record Inventario(int saldo, List<Carton> cartones) {}
-
     public record Carton(int id, int[][] numeros) {}
+
+    public enum Fase {
+        ESPERANDO, CUENTA_ATRAS, JUGANDO, FINALIZADA
+    }
+
+    public record Premio(String alias, int creditos) {}
+
+    public record Ronda(long partida, Fase fase, int segundos, int saldo, List<Premio> linea, List<Premio> bingo,
+                        List<Integer> bolas) {}
 }

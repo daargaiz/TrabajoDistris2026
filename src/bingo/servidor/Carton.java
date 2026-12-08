@@ -3,7 +3,6 @@ package bingo.servidor;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 
 final class Carton {
     static final int FILAS = 3;
@@ -101,31 +100,34 @@ final class Carton {
         return numeros[fila][columna];
     }
 
-    boolean tieneLinea(Set<Integer> bolasSacadas) {
+    // Los turnos van de 1 a 90. Un 0 significa que la bola todavía no ha salido.
+    int turnoEnQueCompleta(int[] turnos, boolean bingo) {
+        int completo = bingo ? 0 : Integer.MAX_VALUE;
         for (int fila = 0; fila < FILAS; fila++) {
-            if (filaCompleta(fila, bolasSacadas)) {
-                return true;
+            int turno = turnoDeFila(fila, turnos);
+            if (bingo) {
+                if (turno == 0) {
+                    return 0;
+                }
+                completo = Math.max(completo, turno);
+            } else if (turno > 0) {
+                completo = Math.min(completo, turno);
             }
         }
-        return false;
+        return completo == Integer.MAX_VALUE ? 0 : completo;
     }
 
-    boolean tieneBingo(Set<Integer> bolasSacadas) {
-        for (int fila = 0; fila < FILAS; fila++) {
-            if (!filaCompleta(fila, bolasSacadas)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private boolean filaCompleta(int fila, Set<Integer> bolasSacadas) {
+    private int turnoDeFila(int fila, int[] turnos) {
+        int ultimoTurno = 0;
         for (int columna = 0; columna < COLUMNAS; columna++) {
             int numero = numeros[fila][columna];
-            if (numero != 0 && !bolasSacadas.contains(numero)) {
-                return false;
+            if (numero != 0) {
+                if (turnos[numero] == 0) {
+                    return 0;
+                }
+                ultimoTurno = Math.max(ultimoTurno, turnos[numero]);
             }
         }
-        return true;
+        return ultimoTurno;
     }
 }
