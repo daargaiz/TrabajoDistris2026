@@ -50,6 +50,8 @@ public class interfazCliente {
     private ConexionLobby.Ronda rondaSala;
     private List<Integer> bolasSala = List.of();
     private boolean peticionEnCurso;
+    private boolean accionEnCurso;
+    private Runnable accionPendiente;
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> new interfazCliente().crearVentana());
@@ -141,7 +143,7 @@ public class interfazCliente {
         botonVolverASalas.addActionListener(evento -> salirDeSala());
         selectorCartones.addActionListener(evento -> {
             mostrarCartonSeleccionado();
-            habilitarCantos(!peticionEnCurso);
+            habilitarCantos(!accionEnCurso);
         });
         filaCartones.add(botonComprar);
         filaCartones.add(new JLabel("Cartón:"));
@@ -453,11 +455,17 @@ public class interfazCliente {
 
     private <T> void consultar(JLabel aviso, Callable<T> peticion, Consumer<T> mostrar) {
         if (peticionEnCurso) {
+            if (aviso != null && !accionEnCurso) {
+                accionPendiente = () -> consultar(aviso, peticion, mostrar);
+                accionEnCurso = true;
+                habilitarControles(false);
+            }
             return;
         }
         peticionEnCurso = true;
-        habilitarControles(false);
-        if (aviso != null) {
+        accionEnCurso = aviso != null;
+        if (accionEnCurso) {
+            habilitarControles(false);
             aviso.setText("Consultando al servidor…");
         }
         new SwingWorker<T, Void>() {
@@ -475,11 +483,13 @@ public class interfazCliente {
                     }
                     mostrar.accept(respuesta);
                 } catch (InterruptedException e) {
+                    accionPendiente = null;
                     Thread.currentThread().interrupt();
                     if (aviso != null) {
                         aviso.setText("Consulta interrumpida.");
                     }
                 } catch (ExecutionException e) {
+                    accionPendiente = null;
                     conexion = null;
                     if (aviso != null) {
                         aviso.setText("");
@@ -489,7 +499,14 @@ public class interfazCliente {
                     vistas.show(contenido, "entrada");
                 } finally {
                     peticionEnCurso = false;
-                    habilitarControles(true);
+                    accionEnCurso = false;
+                    Runnable siguiente = accionPendiente;
+                    accionPendiente = null;
+                    if (siguiente == null) {
+                        habilitarControles(true);
+                    } else {
+                        siguiente.run();
+                    }
                 }
             }
         }.execute();

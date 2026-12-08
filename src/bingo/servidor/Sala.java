@@ -10,9 +10,11 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ThreadLocalRandom;
 
-final class Sala {
+final class Sala {  
     private static final int SALDO_INICIAL = 10;
     private static final int PRECIO_CARTON = 2;
+    private static final int PREMIO_LINEA = 3;
+    private static final int PREMIO_BINGO = 10;
     private static final int ULTIMA_BOLA = 90;
     private static final int ESPERA_SOLO_MS = 30_000;
     private static final int ESPERA_CON_DOS_MS = 10_000;
@@ -21,12 +23,11 @@ final class Sala {
 
     private final String id;
     private final Map<String, Jugador> jugadores = new LinkedHashMap<>();
-    private final Set<Integer> bolas = new LinkedHashSet<>();
+    private final Set<Integer> bolas = new LinkedHashSet<>();   // El conjunto evita repetir bolas y conserva el orden en que salieron.
     private final Map<String, Canto> cantosLinea = new TreeMap<>();
     private final Map<String, Canto> cantosBingo = new TreeMap<>();
     private List<Premio> premiosLinea = List.of();
     private List<Premio> premiosBingo = List.of();
-    private int recaudado;
     private int siguienteCarton = 1;
     private long partida = 1;
     private Fase fase = Fase.ESPERANDO;
@@ -215,7 +216,6 @@ final class Sala {
         }
         Carton carton = Carton.generar(siguienteCarton++);
         jugador.cartones.add(carton);
-        recaudado += PRECIO_CARTON;
         empezarCuentaAtras(ahora);
         return new Compra(ResultadoCompra.COMPRADA, carton, jugador.saldo.creditos());
     }
@@ -267,7 +267,7 @@ final class Sala {
             if (anterior == null || turno < anterior.turno()) {
                 cantos.put(alias, new Canto(jugador.saldo, turno));
             }
-            if (resolverEn == 0) {
+            if (resolverEn == 0) {      // El primer canto válido abre un plazo de tres segundos para recoger otros cantos.
                 resolverEn = ahora + VENTANA_CANTOS_MS;
             }
             return ResultadoCanto.VALIDO;
@@ -276,12 +276,11 @@ final class Sala {
     }
 
     private void resolverCantos(long ahora) {
-        int boteLinea = recaudado / 2;
         if (!cantosLinea.isEmpty()) {
-            premiosLinea = repartir(cantosLinea, boteLinea);
+            premiosLinea = repartir(cantosLinea, PREMIO_LINEA);
         }
         if (!cantosBingo.isEmpty()) {
-            premiosBingo = repartir(cantosBingo, recaudado - boteLinea);
+            premiosBingo = repartir(cantosBingo, PREMIO_BINGO);
         }
         cantosLinea.clear();
         cantosBingo.clear();
@@ -294,6 +293,7 @@ final class Sala {
     }
 
     private static List<Premio> repartir(Map<String, Canto> cantos, int bote) {
+        // Gana quien completó el cartón en el turno más temprano. Si varios lo completaron en ese turno, se reparten el premio.     
         int turnoGanador = cantos.values().stream().mapToInt(Canto::turno).min().orElseThrow();
         List<String> ganadores = new ArrayList<>();
         for (String alias : cantos.keySet()) {
@@ -301,7 +301,9 @@ final class Sala {
                 ganadores.add(alias);
             }
         }
+
         List<Premio> premios = new ArrayList<>();
+        
         // El mapa está ordenado por alias: el sobrante no depende del orden de llegada.
         for (int i = 0; i < ganadores.size(); i++) {
             String alias = ganadores.get(i);
@@ -331,7 +333,6 @@ final class Sala {
         fase = Fase.ESPERANDO;
         sorteoAutomatico = false;
         resolverEn = 0;
-        recaudado = 0;
         bolas.clear();
         cantosLinea.clear();
         cantosBingo.clear();
@@ -381,7 +382,15 @@ final class Sala {
     record Inventario(int saldo, List<Carton> cartones) {}
 
     static final class Saldo {
-        private int creditos = SALDO_INICIAL;
+        private int creditos;
+
+        Saldo() {
+            this(SALDO_INICIAL);
+        }
+
+        Saldo(int creditos) {
+            this.creditos = creditos;
+        }
 
         synchronized int creditos() {
             return creditos;

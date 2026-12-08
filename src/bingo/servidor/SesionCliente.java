@@ -14,13 +14,15 @@ import java.util.Map;
 final class SesionCliente {
     private final Socket cliente;
     private final Map<String, Sala> salas;
-    private final Sala.Saldo saldo = new Sala.Saldo();
+    private final RegistroJugadores jugadores;
+    private Sala.Saldo saldo;
     private String alias;
     private Sala sala;
 
-    SesionCliente(Socket cliente, Map<String, Sala> salas) {
+    SesionCliente(Socket cliente, Map<String, Sala> salas, RegistroJugadores jugadores) {
         this.cliente = cliente;
         this.salas = salas;
+        this.jugadores = jugadores;
     }
 
     void atender() throws IOException {
@@ -35,10 +37,13 @@ final class SesionCliente {
                 linea = linea.strip();
                 if (linea.equals("SALIR")) {
                     dejarSala();
+                    jugadores.guardarCambios();
                     responder(salida, "ADIOS");
                     return;
                 }
-                responder(salida, procesar(linea));
+                String respuesta = procesar(linea);
+                jugadores.guardarCambios();     // Guardamos los cambios de saldo antes de enviar la respuesta al cliente.
+                responder(salida, respuesta);
             }
         } finally {
             dejarSala();
@@ -82,9 +87,10 @@ final class SesionCliente {
         if (sala != null) {
             return "ERROR YA_EN_SALA";
         }
-        if (nuevoAlias.isEmpty() || nuevoAlias.codePoints().anyMatch(Character::isWhitespace)) {
+        if (!RegistroJugadores.aliasValido(nuevoAlias)) {
             return "ERROR ALIAS_INVALIDO";
         }
+        saldo = jugadores.obtenerSaldo(nuevoAlias);     // El alias identifica el saldo que se recupera al volver a conectarse.
         alias = nuevoAlias;
         return "OK " + alias;
     }
@@ -144,7 +150,7 @@ final class SesionCliente {
         }
 
         long partida = sala.registrarDestinoUdp(alias,
-                new InetSocketAddress(cliente.getInetAddress(), puerto), conSecuencia);
+                new InetSocketAddress(cliente.getInetAddress(), puerto), conSecuencia);     // Usamos la IP de la conexión TCP y el puerto UDP indicado por el cliente.
         if (conSecuencia) {
             return "OK UDP " + sala.id() + " " + partida;
         }
@@ -265,7 +271,7 @@ final class SesionCliente {
         return valores.toString();
     }
 
-    private void dejarSala() {
+    private void dejarSala() {      // La misma limpieza sirve al cambiar de sala, al salir y al perder la conexión.
         if (sala != null) {
             sala.salir(alias);
             sala = null;

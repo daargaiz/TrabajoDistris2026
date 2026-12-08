@@ -1,0 +1,3 @@
+<!ELEMENT jugadores (jugador*)>
+<!ELEMENT jugador EMPTY>
+<!ATTLIST jugador alias CDATA #REQUIRED saldo CDATA #REQUIRED>

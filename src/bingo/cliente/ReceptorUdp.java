@@ -23,7 +23,7 @@ final class ReceptorUdp implements Runnable, Closeable {
         socket = new DatagramSocket(0);
     }
 
-    boolean registrar(ConexionTcp conexion) throws IOException {
+    boolean registrar(ConexionTcp conexion) throws IOException {    // Comunicamos por TCP en qué puerto UDP queremos recibir los avisos numerados.
         String[] respuesta = conexion.enviar("UDP " + socket.getLocalPort() + " SECUENCIA").split(" ");
         if (respuesta.length != 4 || !respuesta[0].equals("OK") || !respuesta[1].equals("UDP")
                 || !respuesta[2].equals(sala)) {
@@ -47,7 +47,7 @@ final class ReceptorUdp implements Runnable, Closeable {
                 DatagramPacket paquete = new DatagramPacket(datos, datos.length);
                 socket.receive(paquete);
 
-                if (servidor.equals(paquete.getAddress())) {
+                if (servidor.equals(paquete.getAddress())) {    // Procesamos el paquete si viene de la dirección del servidor.
                     mostrarAviso(new String(datos, 0, paquete.getLength(), StandardCharsets.UTF_8));
                 }
             }
@@ -67,8 +67,8 @@ final class ReceptorUdp implements Runnable, Closeable {
         try {
             long partidaAviso = Long.parseLong(partes[2]);
             List<Integer> bolas = ConexionLobby.leerBolas(partes, 3);
-            if (partidaAviso < partida || (partidaAviso == partida && bolas.size() <= cantidadBolas)) {
-                return;
+            if (partidaAviso < partida || (partidaAviso == partida && bolas.size() <= cantidadBolas)) { // Dentro de una partida, el historial más largo es el más reciente.
+                return;                                                                                 //  Una partida nueva empieza su propio recuento.
             }
 
             partida = partidaAviso;
@@ -77,7 +77,7 @@ final class ReceptorUdp implements Runnable, Closeable {
         } catch (IOException e) {
             
         } catch (NumberFormatException e2){
-            
+
         }
     }
 

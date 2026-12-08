@@ -26,8 +26,8 @@ public final class ClienteBingo {
             if (!respuesta.startsWith("OK ")) {
                 return;
             }
-
-            while (true) {
+        
+            while (true) {  // Usamos la misma conexión TCP y el mismo alias al cambiar de sala.
                 String sala = elegirSala(teclado, conexion);
                 if (sala == null || !menuConAvisosUdp(teclado, conexion, sala)) {
                     break;
@@ -119,7 +119,7 @@ public final class ClienteBingo {
 
             return menu(teclado, conexion);
         } finally {
-            hilo.join();
+            hilo.join();    // Esperamos a que termine el receptor UDP de la sala anterior antes de volver al selector.
         }
     }
 
@@ -152,7 +152,7 @@ public final class ClienteBingo {
                     mostrarCartones(conexion.enviar("CARTONES"));
                     break;
                 }
-                case "3": {
+                case "3": {     // ESTADO da los jugadores de la sala y RONDA da el saldo y los premios oficiales.
                     String estado = conexion.enviar("ESTADO");
                     ConexionLobby.Ronda ronda = ConexionLobby.leerRonda(conexion.enviar("RONDA").split(" "));
                     mostrarEstado(estado, ronda);

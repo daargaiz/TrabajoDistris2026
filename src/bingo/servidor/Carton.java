@@ -27,7 +27,7 @@ final class Carton {
         return new Carton(id, numeros);
     }
 
-    private static void rellenarColumna(int columna, boolean[][] ocupadas, int[][] numeros) {
+    private static void rellenarColumna(int columna, boolean[][] ocupadas, int[][] numeros) {   // Cada columna tiene su propio rango de números y los coloca ordenados de arriba abajo.
         int cantidad = 0;
         for (int fila = 0; fila < FILAS; fila++) {
             if (ocupadas[fila][columna]) {
@@ -101,6 +101,7 @@ final class Carton {
     }
 
     // Los turnos van de 1 a 90. Un 0 significa que la bola todavía no ha salido.
+    // Para línea buscamos la primera fila que se completó. Para bingo esperamos a que estén completas las tres.
     int turnoEnQueCompleta(int[] turnos, boolean bingo) {
         int completo = bingo ? 0 : Integer.MAX_VALUE;
         for (int fila = 0; fila < FILAS; fila++) {

@@ -34,7 +34,7 @@ final class ConexionTcp implements Closeable {
         }
     }
 
-    String enviar(String comando) throws IOException {
+    String enviar(String comando) throws IOException {      // Cada petición ocupa una línea y el servidor devuelve una línea de respuesta.
         salida.write(comando);
         salida.newLine();
         salida.flush();

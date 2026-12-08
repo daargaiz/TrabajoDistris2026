@@ -7,6 +7,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -29,6 +30,14 @@ public final class ServidorBingo {
             System.err.println("Uso: ServidorBingo [cantidad positiva de salas]");
             return;
         }
+        RegistroJugadores jugadores;
+        try {
+            jugadores = new RegistroJugadores(Path.of("jugadores.xml"));    // Recuperamos los saldos guardados antes de aceptar conexiones.
+        } catch (IOException e) {
+            System.err.println("Error al cargar los jugadores: " + e.getMessage());
+            return;
+        }
+
         Map<String, Sala> salas = crearSalas(cantidad);
         try (ExecutorService pool = Executors.newFixedThreadPool(HILOS_CLIENTE);
              ServerSocket servidor = new ServerSocket(PUERTO, HILOS_CLIENTE, InetAddress.getByName(HOST));
@@ -40,9 +49,11 @@ public final class ServidorBingo {
             System.out.println("La primera compra inicia la cuenta atrás. INICIAR [sala] permite saltarla.");
             System.out.println("Después de terminar: NUEVA [sala] abre otra ronda.");
             for (Sala sala : salas.values()) {
-                reloj.scheduleWithFixedDelay(() -> sortearBola(sala, emisor),
+                reloj.scheduleWithFixedDelay(() -> sortearBola(sala, emisor),   // El reloj revisa cada sala por separado y saca una bola cuando le toca.
                         REVISION_SALAS_MS, REVISION_SALAS_MS, TimeUnit.MILLISECONDS);
             }
+
+            reloj.scheduleWithFixedDelay(() -> guardarJugadores(jugadores), 1, 1, TimeUnit.SECONDS);    // Guardamos también los premios que se resuelven sin que el jugador envíe otra petición.
 
             Thread consola = new Thread(() -> leerConsola(salas, emisor), "consola-servidor");
             consola.setDaemon(true);
@@ -52,7 +63,7 @@ public final class ServidorBingo {
                 try {
                     Socket cliente = servidor.accept();
                     // El hilo de la sesión cierra este socket al terminar.
-                    pool.execute(() -> atenderCliente(cliente, salas));
+                    pool.execute(() -> atenderCliente(cliente, salas, jugadores));
                 } catch (IOException e2) {
                     System.err.println("Error del cliente: " + e2.getMessage());
                     e2.printStackTrace();
@@ -195,9 +206,17 @@ public final class ServidorBingo {
         }
     }
 
-    private static void atenderCliente(Socket cliente, Map<String, Sala> salas) {
+    private static void guardarJugadores(RegistroJugadores jugadores) {
+        try {
+            jugadores.guardarCambios();
+        } catch (IOException e) {
+            System.err.println("Error al guardar los jugadores: " + e.getMessage());
+        }
+    }
+
+    private static void atenderCliente(Socket cliente, Map<String, Sala> salas, RegistroJugadores jugadores) {
         try (cliente) {
-            new SesionCliente(cliente, salas).atender();
+            new SesionCliente(cliente, salas, jugadores).atender();
         } catch (IOException e) {
             System.err.println("Sesión interrumpida: " + e.getMessage());
         }

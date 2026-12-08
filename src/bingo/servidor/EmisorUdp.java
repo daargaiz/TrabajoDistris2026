@@ -17,7 +17,7 @@ final class EmisorUdp implements Closeable {
     void enviarBola(Sala.RegistroBola registro) {
         byte[] avisoBasico = ("BOLA " + registro.numero()).getBytes(StandardCharsets.UTF_8);
         byte[] avisoNumerado = crearAvisoNumerado(registro);
-        for (Sala.DestinoUdp destino : registro.destinos()) {
+        for (Sala.DestinoUdp destino : registro.destinos()) {   // Enviamos la bola a los jugadores de esa sala en el formato que pidió cada cliente.
             byte[] datos = destino.conSecuencia() ? avisoNumerado : avisoBasico;
             DatagramPacket paquete = new DatagramPacket(datos, datos.length, destino.direccion());
             try {
@@ -28,7 +28,7 @@ final class EmisorUdp implements Closeable {
         }
     }
 
-    private static byte[] crearAvisoNumerado(Sala.RegistroBola registro) {
+    private static byte[] crearAvisoNumerado(Sala.RegistroBola registro) {  // Cada aviso lleva el historial completo para que el siguiente pueda recuperar una bola perdida.
         StringBuilder mensaje = new StringBuilder("BOLAS ")
                 .append(registro.sala()).append(' ')
                 .append(registro.partida()).append(' ')
