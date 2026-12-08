@@ -24,21 +24,20 @@ public class interfazCliente {
     private final JLabel jugador = new JLabel();
     private final JLabel tituloSala = new JLabel();
     private final JLabel saldoSala = new JLabel("Saldo: —");
-    private final JLabel ultimaBola = new JLabel("Última bola: —");
-    private final JTextArea historialBolas = new JTextArea(2, 40);
+    private final JLabel ultimaBola = new JLabel("—", SwingConstants.CENTER);
     private final JPanel espacioCarton = new JPanel(new BorderLayout());
     private final JLabel avisoEntrada = new JLabel();
     private final JLabel avisoSalas = new JLabel();
     private final JLabel avisoSala = new JLabel();
     private final JComboBox<String> listaSalas = new JComboBox<>();
     private final JComboBox<Integer> selectorCartones = new JComboBox<>();
-    private final Map<Integer, int[][]> cartones = new LinkedHashMap<>();
+    private final Map<Integer, JPanel> cartones = new LinkedHashMap<>();
     private final JButton botonEntrar = new JButton("Entrar");
     private final JButton botonElegirSala = new JButton("Entrar en sala");
     private final JButton botonVolver = new JButton("Volver");
     private final JButton botonVolverASalas = new JButton("Volver a salas");
     private final JButton botonComprar = new JButton("Comprar cartón");
-    private final JButton botonVerBolas = new JButton("Ver bolas");
+    private final JButton botonHistorialBolas = new JButton("Historial de bolas");
     private final JButton botonLinea = new JButton("Cantar línea");
     private final JButton botonBingo = new JButton("Cantar bingo");
     private final Timer revisarAvisos = new Timer(ESPERA_AVISOS_MS, evento -> recuperarBolas());
@@ -106,10 +105,9 @@ public class interfazCliente {
 
         JPanel cabecera = new JPanel(new GridLayout(0, 1));
         cabecera.add(tituloSala);
-        JPanel datosSala = new JPanel(new GridLayout(1, 3));
+        JPanel datosSala = new JPanel(new GridLayout(1, 2));
         datosSala.add(new JLabel("Estado: —"));
         datosSala.add(saldoSala);
-        datosSala.add(ultimaBola);
         cabecera.add(datosSala);
         sala.add(cabecera, BorderLayout.NORTH);
 
@@ -118,12 +116,9 @@ public class interfazCliente {
 
         JPanel pie = new JPanel(new BorderLayout(0, 4));
         JPanel resumen = new JPanel(new BorderLayout());
-        historialBolas.setEditable(false);
-        historialBolas.setLineWrap(true);
-        historialBolas.setWrapStyleWord(true);
-        JScrollPane historial = new JScrollPane(historialBolas);
-        historial.setBorder(BorderFactory.createTitledBorder("Historial de bolas"));
-        resumen.add(historial, BorderLayout.CENTER);
+        ultimaBola.setBorder(BorderFactory.createTitledBorder("Última bola"));
+        ultimaBola.setFont(ultimaBola.getFont().deriveFont(Font.BOLD, 24f));
+        resumen.add(ultimaBola, BorderLayout.CENTER);
         JPanel mensajes = new JPanel(new GridLayout(0, 1));
         mensajes.add(new JLabel("Resultado de la ronda: pendiente del servidor"));
         mensajes.add(avisoSala);
@@ -134,7 +129,10 @@ public class interfazCliente {
         JPanel filaCartones = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JPanel filaCantos = new JPanel(new FlowLayout(FlowLayout.LEFT));
         botonComprar.addActionListener(evento -> comprarCarton());
-        botonVerBolas.addActionListener(evento -> consultar(avisoSala, () -> conexion.consultarBolas(), this::mostrarBolas));
+        botonHistorialBolas.addActionListener(evento -> consultar(avisoSala, () -> conexion.consultarBolas(), bolas -> {
+            actualizarBolas(bolas);
+            SwingUtilities.invokeLater(this::mostrarHistorialBolas);
+        }));
         botonLinea.addActionListener(evento -> cantar(false));
         botonBingo.addActionListener(evento -> cantar(true));
         botonVolverASalas.addActionListener(evento -> salirDeSala());
@@ -145,7 +143,7 @@ public class interfazCliente {
         filaCartones.add(botonComprar);
         filaCartones.add(new JLabel("Cartón:"));
         filaCartones.add(selectorCartones);
-        filaCartones.add(botonVerBolas);
+        filaCartones.add(botonHistorialBolas);
         filaCantos.add(botonLinea);
         filaCantos.add(botonBingo);
         filaCantos.add(botonVolverASalas);
@@ -193,7 +191,7 @@ public class interfazCliente {
             for (ConexionLobby.Carton carton : datos.inventario().cartones()) {
                 agregarCarton(carton.id(), carton.numeros());
             }
-            mostrarBolas(datos.bolas());
+            actualizarBolas(datos.bolas());
             vistas.show(contenido, "sala");
             iniciarAvisos(datos.avisos());
         });
@@ -257,34 +255,41 @@ public class interfazCliente {
     }
 
     private void agregarCarton(int id, int[][] numeros) {
-        if (cartones.put(id, numeros) == null) {
+        if (!cartones.containsKey(id)) {
+            cartones.put(id, crearCarton(numeros, true));
             selectorCartones.addItem(id);
         }
     }
 
     private void mostrarCartonSeleccionado() {
         Integer id = (Integer) selectorCartones.getSelectedItem();
-        int[][] numeros = cartones.get(id);
-        if (numeros == null) {
+        JPanel carton = cartones.get(id);
+        if (carton == null) {
             cambiarCarton(crearCartonDeEjemplo(), "Cartón de ejemplo");
         } else {
-            cambiarCarton(crearCarton(numeros, bolasSala), "Cartón " + id);
+            cambiarCarton(carton, "Cartón " + id);
         }
     }
 
-    private void mostrarBolas(List<Integer> bolas) {
+    private void actualizarBolas(List<Integer> bolas) {
         if (bolas.size() < bolasSala.size() || bolas.equals(bolasSala)) {
             return;
         }
         bolasSala = bolas;
-        ultimaBola.setText("Última bola: " + bolas.getLast());
-        StringJoiner numeros = new StringJoiner(", ");
-        for (int bola : bolas) {
+        ultimaBola.setText(Integer.toString(bolas.getLast()));
+    }
+
+    private void mostrarHistorialBolas() {
+        StringJoiner numeros = new StringJoiner(", ").setEmptyValue("Aún no han salido bolas.");
+        for (int bola : bolasSala) {
             numeros.add(Integer.toString(bola));
         }
-        historialBolas.setText(numeros.toString());
-        historialBolas.setCaretPosition(historialBolas.getDocument().getLength());
-        mostrarCartonSeleccionado();
+        JTextArea historial = new JTextArea(numeros.toString(), 5, 32);
+        historial.setEditable(false);
+        historial.setLineWrap(true);
+        historial.setWrapStyleWord(true);
+        historial.setCaretPosition(0);
+        JOptionPane.showMessageDialog(contenido, new JScrollPane(historial), "Historial de bolas", JOptionPane.PLAIN_MESSAGE);
     }
 
     private void iniciarAvisos(ReceptorSalaUdp nuevo) {
@@ -296,7 +301,7 @@ public class interfazCliente {
         }
         nuevo.iniciar(bolas -> SwingUtilities.invokeLater(() -> {
             if (receptorBolas == nuevo && bolas.size() > bolasSala.size()) {
-                mostrarBolas(bolas);
+                actualizarBolas(bolas);
                 revisarAvisos.restart();
             }
         }));
@@ -304,7 +309,7 @@ public class interfazCliente {
 
     private void recuperarBolas() {
         if (revisarAvisos.isRunning() && conexion != null) {
-            consultar(null, () -> conexion.consultarBolas(), this::mostrarBolas);
+            consultar(null, () -> conexion.consultarBolas(), this::actualizarBolas);
         }
     }
 
@@ -354,8 +359,7 @@ public class interfazCliente {
     private void reiniciarVistaSala() {
         detenerAvisos();
         bolasSala = List.of();
-        ultimaBola.setText("Última bola: —");
-        historialBolas.setText("Aún no han salido bolas.");
+        ultimaBola.setText("—");
         cartones.clear();
         selectorCartones.removeAllItems();
         saldoSala.setText("Saldo: —");
@@ -433,7 +437,7 @@ public class interfazCliente {
         botonVolver.setEnabled(habilitados);
         botonVolverASalas.setEnabled(habilitados);
         botonComprar.setEnabled(habilitados);
-        botonVerBolas.setEnabled(habilitados);
+        botonHistorialBolas.setEnabled(habilitados);
         habilitarCantos(habilitados);
     }
 
@@ -450,26 +454,32 @@ public class interfazCliente {
                 {0, 17, 23,  0, 45,  0, 67, 74,  0},
                 {8,  0, 29,  0, 49,  0, 68,  0, 88}
         };
-        return crearCarton(numeros, List.of());
+        return crearCarton(numeros, false);
     }
 
-    private static JPanel crearCarton(int[][] numeros, List<Integer> bolas) {
+    private static JPanel crearCarton(int[][] numeros, boolean sePuedeMarcar) {
         JPanel carton = new JPanel(new GridLayout(numeros.length, numeros[0].length, 4, 4));
 
         for (int[] fila : numeros) {
             for (int numero : fila) {
-                String texto = "";
-                if (numero != 0) {
-                    texto = Integer.toString(numero);
+                String texto = numero == 0 ? "" : Integer.toString(numero);
+                if (numero != 0 && sePuedeMarcar) {
+                    JToggleButton casilla = new JToggleButton(texto);
+                    casilla.setMargin(new Insets(0, 0, 0, 0));
+                    casilla.setToolTipText("Pulsa para tachar o destachar");
+                    casilla.addItemListener(evento -> {
+                        if (casilla.isSelected()) {
+                            casilla.setText("<html><strike>" + texto + "</strike></html>");
+                        } else {
+                            casilla.setText(texto);
+                        }
+                    });
+                    carton.add(casilla);
+                } else {
+                    JLabel casilla = new JLabel(texto, SwingConstants.CENTER);
+                    casilla.setBorder(BorderFactory.createLineBorder(Color.GRAY));
+                    carton.add(casilla);
                 }
-
-                JLabel casilla = new JLabel(texto, SwingConstants.CENTER);
-                casilla.setBorder(BorderFactory.createLineBorder(Color.GRAY));
-                if (bolas.contains(numero)) {
-                    casilla.setOpaque(true);
-                    casilla.setBackground(new Color(203, 234, 203));
-                }
-                carton.add(casilla);
             }
         }
 
