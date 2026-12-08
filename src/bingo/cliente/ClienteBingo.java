@@ -1,9 +1,9 @@
 package bingo.cliente;
 
 import java.io.IOException;
-import java.net.SocketException;
 import java.util.List;
 import java.util.Scanner;
+import java.util.StringJoiner;
 
 public final class ClienteBingo {
 
@@ -27,9 +27,9 @@ public final class ClienteBingo {
                 return;
             }
 
-            while (elegirSala(teclado, conexion)) {
-                boolean volverASalas = menuConAvisosUdp(teclado, conexion);
-                if (!volverASalas) {
+            while (true) {
+                String sala = elegirSala(teclado, conexion);
+                if (sala == null || !menuConAvisosUdp(teclado, conexion, sala)) {
                     break;
                 }
             }
@@ -44,7 +44,7 @@ public final class ClienteBingo {
 
     }
 
-    private static boolean elegirSala(Scanner teclado, ConexionTcp conexion) throws IOException {
+    private static String elegirSala(Scanner teclado, ConexionTcp conexion) throws IOException {
         String respuesta = conexion.enviar("SALAS");
         String[] partes = respuesta.split(" ");
 
@@ -59,13 +59,13 @@ public final class ClienteBingo {
             System.out.print("Elige una sala o escribe 0 para salir: ");
 
             if (!teclado.hasNextLine()) {
-                return false;
+                return null;
             }
 
             String sala = teclado.nextLine().strip();
 
             if (sala.equals("0")) {
-                return false;
+                return null;
             }
 
             if (!salas.contains(sala)) {
@@ -77,7 +77,7 @@ public final class ClienteBingo {
 
             if (respuesta.equals("OK SALA " + sala)) {
                 System.out.println(respuesta);
-                return true;
+                return sala;
             }
 
             switch (respuesta) {
@@ -97,12 +97,13 @@ public final class ClienteBingo {
 
     }
 
-    private static boolean menuConAvisosUdp(Scanner teclado, ConexionTcp conexion) throws IOException, InterruptedException {
+    private static boolean menuConAvisosUdp(Scanner teclado, ConexionTcp conexion, String sala)
+            throws IOException, InterruptedException {
         ReceptorUdp receptor;
 
         try {
-            receptor = new ReceptorUdp(0);
-        } catch (SocketException e) {
+            receptor = new ReceptorUdp(HOST, sala);
+        } catch (IOException e) {
             System.out.println("Avisos UDP no disponibles. Usa la opción 4.");
             return menu(teclado, conexion);
         }
@@ -110,8 +111,7 @@ public final class ClienteBingo {
         Thread hilo = new Thread(receptor, "avisos-udp");
 
         try (receptor) {
-            String respuesta = conexion.enviar("UDP " + receptor.puerto());
-            if (respuesta.equals("OK UDP")) {
+            if (receptor.registrar(conexion)) {
                 hilo.start();
             } else {
                 System.out.println("Avisos UDP no disponibles. Usa la opción 4.");
@@ -127,7 +127,7 @@ public final class ClienteBingo {
         while (true) {
             System.out.println("1. Comprar un cartón");
             System.out.println("2. Ver mis cartones");
-            System.out.println("3. Ver estado de la sala");
+            System.out.println("3. Ver estado y resultado de la sala");
             System.out.println("4. Ver bolas");
             System.out.println("5. Cantar línea");
             System.out.println("6. Cantar bingo");
@@ -154,7 +154,8 @@ public final class ClienteBingo {
                 }
                 case "3": {
                     String estado = conexion.enviar("ESTADO");
-                    mostrarEstado(estado);
+                    ConexionLobby.Ronda ronda = ConexionLobby.leerRonda(conexion.enviar("RONDA").split(" "));
+                    mostrarEstado(estado, ronda);
                     break;
                 }
                 case "4": {
@@ -226,7 +227,7 @@ public final class ClienteBingo {
         }
     }
 
-    private static void mostrarEstado(String respuesta) {
+    private static void mostrarEstado(String respuesta, ConexionLobby.Ronda ronda) {
         // ESTADO <fase> SALA <id> JUGADORES <cantidad> [alias...]
         String[] partes = respuesta.split(" ", 7);
         if (partes.length < 6 || !partes[0].equals("ESTADO")
@@ -236,12 +237,26 @@ public final class ClienteBingo {
         }
 
         System.out.println("Sala: " + partes[3]);
-        System.out.println("Estado: " + partes[1]);
+        System.out.println("Ronda: " + ronda.partida());
+        System.out.println("Estado: " + ronda.fase());
         String lineaJugadores = "Jugadores: " + partes[5];
         if (partes.length == 7 && !partes[6].isEmpty()) {
             lineaJugadores += " (" + partes[6].replace(" ", ", ") + ")";
         }
         System.out.println(lineaJugadores);
+        System.out.println("Saldo: " + ronda.saldo() + " créditos");
+
+        boolean finalizada = ronda.fase() == ConexionLobby.Fase.FINALIZADA;
+        mostrarPremios("Línea", ronda.linea(), finalizada);
+        mostrarPremios("Bingo", ronda.bingo(), finalizada);
+    }
+
+    private static void mostrarPremios(String tipo, List<ConexionLobby.Premio> premios, boolean finalizada) {
+        StringJoiner ganadores = new StringJoiner(", ").setEmptyValue(finalizada ? "sin ganador" : "pendiente");
+        for (ConexionLobby.Premio premio : premios) {
+            ganadores.add(premio.alias() + " (+" + premio.creditos() + " créditos)");
+        }
+        System.out.println(tipo + ": " + ganadores);
     }
 
     private static void mostrarBolas(String respuesta) {
@@ -282,11 +297,8 @@ public final class ClienteBingo {
         String respuesta = conexion.enviar(comando + " " + idCarton);
         boolean esBingo = comando.equals("BINGO");
         if (respuesta.equals("OK " + comando + " " + idCarton)) {
-            if (esBingo) {
-                System.out.println("¡Bingo válido en el cartón " + idCarton + "!");
-            } else {
-                System.out.println("Has cantado línea en al cartón " + idCarton + "!");
-            }
+            String canto = esBingo ? "Bingo válido" : "Línea válida";
+            System.out.println(canto + " en el cartón " + idCarton + ". Consulta el premio en la opción 3.");
             return;
         }
 

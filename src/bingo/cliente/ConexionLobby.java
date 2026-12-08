@@ -103,7 +103,7 @@ public final class ConexionLobby implements Closeable {
         }
     }
 
-    private static Ronda leerRonda(String[] partes) throws IOException {
+    static Ronda leerRonda(String[] partes) throws IOException {
         if (partes.length < 12 || !partes[0].equals("RONDA") || !partes[4].equals("SALDO")) {
             throw new IOException("No se pudo leer el estado de la ronda.");
         }
