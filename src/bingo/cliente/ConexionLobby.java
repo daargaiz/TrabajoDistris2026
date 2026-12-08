@@ -2,6 +2,8 @@ package bingo.cliente;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -9,10 +11,12 @@ public final class ConexionLobby implements Closeable {
     private static final int ESPERA_MS = 3000;
     private final ConexionTcp conexion;
     private final List<String> salas;
+    private final String host;
 
-    private ConexionLobby(ConexionTcp conexion, List<String> salas) {
+    private ConexionLobby(ConexionTcp conexion, List<String> salas, String host) {
         this.conexion = conexion;
         this.salas = salas;
+        this.host = host;
     }
 
     public static ConexionLobby abrir(String host, int puerto, String alias) throws IOException {
@@ -23,7 +27,7 @@ public final class ConexionLobby implements Closeable {
                 throw new IOException("Alias rechazado: " + respuesta);
             }
             List<String> salas = leerSalas(conexion.enviar("SALAS"));
-            return new ConexionLobby(conexion, salas);
+            return new ConexionLobby(conexion, salas, host);
         } catch (IOException e) {
             cerrarTrasError(conexion, e);
             throw e;
@@ -56,6 +60,106 @@ public final class ConexionLobby implements Closeable {
         return enviar("SALIR_SALA");
     }
 
+    public ReceptorSalaUdp abrirAvisos(String idSala) throws IOException {
+        DatagramSocket socket;
+        InetAddress servidor;
+        try {
+            servidor = InetAddress.getByName(host);
+            socket = new DatagramSocket(0);
+        } catch (IOException e) {
+            return null;
+        }
+
+        boolean registrado = false;
+        try {
+            String[] partes = enviar("UDP " + socket.getLocalPort() + " SECUENCIA").split(" ");
+            if (partes.length != 4 || !partes[0].equals("OK") || !partes[1].equals("UDP")
+                    || !partes[2].equals(idSala)) {
+                return null;
+            }
+            long partida = Long.parseLong(partes[3]);
+            if (partida <= 0) {
+                return null;
+            }
+            ReceptorSalaUdp receptor = new ReceptorSalaUdp(socket, servidor, idSala, partida);
+            registrado = true;
+            return receptor;
+        } catch (NumberFormatException e) {
+            return null;
+        } finally {
+            if (!registrado) {
+                socket.close();
+            }
+        }
+    }
+
+    public List<Integer> consultarBolas() throws IOException {
+        String[] partes = enviar("BOLAS").split(" ");
+        try {
+            if (partes.length < 2 || !partes[0].equals("BOLAS")) {
+                throw new IOException("No se pudo leer el historial de bolas.");
+            }
+            return leerBolas(partes, 1);
+        } catch (IOException e) {
+            cerrarTrasError(conexion, e);
+            throw e;
+        }
+    }
+
+    static List<Integer> leerBolas(String[] partes, int posicionCantidad) throws IOException {
+        try {
+            int cantidad = Integer.parseInt(partes[posicionCantidad]);
+            if (cantidad < 0 || cantidad > 90 || cantidad != partes.length - posicionCantidad - 1) {
+                throw new IOException("La cantidad de bolas no coincide con el historial.");
+            }
+            List<Integer> bolas = new ArrayList<>();
+            for (int i = posicionCantidad + 1; i < partes.length; i++) {
+                int numero = Integer.parseInt(partes[i]);
+                if (numero < 1 || numero > 90 || bolas.contains(numero)) {
+                    throw new IOException("El historial contiene una bola inválida.");
+                }
+                bolas.add(numero);
+            }
+            return List.copyOf(bolas);
+        } catch (NumberFormatException e) {
+            throw new IOException("El historial contiene datos incorrectos.", e);
+        }
+    }
+
+    public Inventario consultarCartones() throws IOException {
+        String[] partes = enviar("CARTONES").split(" ");
+        try {
+            return leerInventario(partes);
+        } catch (IOException e) {
+            cerrarTrasError(conexion, e);
+            throw e;
+        }
+    }
+
+    private static Inventario leerInventario(String[] partes) throws IOException {
+        if (partes.length < 4 || !partes[0].equals("CARTONES") || !partes[2].equals("SALDO")) {
+            throw new IOException("No se pudo leer el inventario de cartones.");
+        }
+        try {
+            int cantidad = Integer.parseInt(partes[1]);
+            int saldo = Integer.parseInt(partes[3]);
+            if (cantidad != partes.length - 4 || saldo < 0) {
+                throw new IOException("El inventario no tiene la cantidad o el saldo esperados.");
+            }
+            List<Carton> cartones = new ArrayList<>();
+            for (int i = 4; i < partes.length; i++) {
+                cartones.add(leerCarton(partes[i]));
+            }
+            return new Inventario(saldo, List.copyOf(cartones));
+        } catch (NumberFormatException e) {
+            throw new IOException("El inventario contiene datos incorrectos.", e);
+        }
+    }
+
+    public String cantar(boolean bingo, int idCarton) throws IOException {
+        return enviar((bingo ? "BINGO " : "LINEA ") + idCarton);
+    }
+
     public Compra comprarCarton() throws IOException {
         String respuesta = enviar("COMPRAR");
         if (respuesta.startsWith("ERROR ")) {
@@ -77,7 +181,20 @@ public final class ConexionLobby implements Closeable {
             throw new IOException("No se pudo leer la respuesta de compra.");
         }
 
-        String[] carton = partes[5].split(":", 2);
+        try {
+            int saldo = Integer.parseInt(partes[3]);
+            if (saldo < 0) {
+                throw new IOException("Saldo no válido en la compra.");
+            }
+            Carton carton = leerCarton(partes[5]);
+            return new Compra(null, saldo, carton.id(), carton.numeros());
+        } catch (NumberFormatException e) {
+            throw new IOException("El servidor devolvió datos de compra incorrectos.", e);
+        }
+    }
+
+    private static Carton leerCarton(String datos) throws IOException {
+        String[] carton = datos.split(":", 2);
         if (carton.length != 2) {
             throw new IOException("El servidor no devolvió un cartón válido.");
         }
@@ -89,10 +206,9 @@ public final class ConexionLobby implements Closeable {
         }
 
         try {
-            int saldo = Integer.parseInt(partes[3]);
             int idCarton = Integer.parseInt(carton[0]);
-            if (saldo < 0 || idCarton <= 0) {
-                throw new IOException("Saldo o ID no válido en la compra.");
+            if (idCarton <= 0) {
+                throw new IOException("ID de cartón no válido.");
             }
             for (int fila = 0; fila < numeros.length; fila++) {
                 String[] casillas = filas[fila].split(",", -1);
@@ -107,9 +223,9 @@ public final class ConexionLobby implements Closeable {
                     numeros[fila][columna] = numero;
                 }
             }
-            return new Compra(null, saldo, idCarton, numeros);
+            return new Carton(idCarton, numeros);
         } catch (NumberFormatException e) {
-            throw new IOException("El servidor devolvió datos de compra incorrectos.", e);
+            throw new IOException("El servidor devolvió un cartón con datos incorrectos.", e);
         }
     }
 
@@ -136,4 +252,8 @@ public final class ConexionLobby implements Closeable {
     }
 
     public record Compra(String error, int saldo, int idCarton, int[][] numeros) {}
+
+    public record Inventario(int saldo, List<Carton> cartones) {}
+
+    public record Carton(int id, int[][] numeros) {}
 }
