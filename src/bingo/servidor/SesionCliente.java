@@ -9,16 +9,17 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
 final class SesionCliente {
     private final Socket cliente;
-    private final Sala sala;
+    private final Map<String, Sala> salas;
     private String alias;
-    private boolean enSala;
+    private Sala sala;
 
-    SesionCliente(Socket cliente, Sala sala) {
+    SesionCliente(Socket cliente, Map<String, Sala> salas) {
         this.cliente = cliente;
-        this.sala = sala;
+        this.salas = salas;
     }
 
     void atender() throws IOException {
@@ -65,6 +66,8 @@ final class SesionCliente {
         }
 
         return switch (comando) {
+            case "SALAS" -> listarSalas();
+            case "SALIR_SALA" -> salirSala();
             case "ESTADO" -> consultarEstado();
             case "BOLAS" -> consultarBolas();
             case "COMPRAR" -> comprarCarton();
@@ -74,7 +77,7 @@ final class SesionCliente {
     }
 
     private String identificar(String nuevoAlias) {
-        if (enSala) {
+        if (sala != null) {
             return "ERROR YA_EN_SALA";
         }
         if (nuevoAlias.isEmpty() || nuevoAlias.codePoints().anyMatch(Character::isWhitespace)) {
@@ -84,25 +87,41 @@ final class SesionCliente {
         return "OK " + alias;
     }
 
+    private String listarSalas() {
+        if (alias == null) {
+            return "ERROR FALTA_ALIAS";
+        }
+        return "SALAS " + salas.size() + " " + String.join(" ", salas.keySet());
+    }
+
     private String entrar(String idSala) {
         if (alias == null) {
             return "ERROR FALTA_ALIAS";
         }
-        if (!sala.id().equals(idSala)) {
+        Sala elegida = salas.get(idSala);
+        if (elegida == null) {
             return "ERROR SALA_NO_EXISTE";
         }
-        if (enSala) {
+        if (sala != null) {
             return "ERROR YA_EN_SALA";
         }
-        if (!sala.entrar(alias)) {
+        if (!elegida.entrar(alias)) {
             return "ERROR ALIAS_OCUPADO";
         }
-        enSala = true;
+        sala = elegida;
         return "OK SALA " + sala.id();
     }
 
+    private String salirSala() {
+        if (sala == null) {
+            return "ERROR NO_EN_SALA";
+        }
+        dejarSala();
+        return "OK SALIR_SALA";
+    }
+
     private String registrarUdp(String argumento) {
-        if (!enSala) {
+        if (sala == null) {
             return "ERROR NO_EN_SALA";
         }
 
@@ -131,7 +150,7 @@ final class SesionCliente {
     }
 
     private String consultarEstado() {
-        if (!enSala) {
+        if (sala == null) {
             return "ERROR NO_EN_SALA";
         }
         Sala.Estado estado = sala.estado();
@@ -142,7 +161,7 @@ final class SesionCliente {
     }
 
     private String consultarBolas() {
-        if (!enSala) {
+        if (sala == null) {
             return "ERROR NO_EN_SALA";
         }
         List<Integer> bolas = sala.bolas();
@@ -154,7 +173,7 @@ final class SesionCliente {
     }
 
     private String comprarCarton() {
-        if (!enSala) {
+        if (sala == null) {
             return "ERROR NO_EN_SALA";
         }
         Sala.Compra compra = sala.comprar(alias);
@@ -166,7 +185,7 @@ final class SesionCliente {
     }
 
     private String consultarCartones() {
-        if (!enSala) {
+        if (sala == null) {
             return "ERROR NO_EN_SALA";
         }
         Sala.Inventario inventario = sala.inventario(alias);
@@ -179,7 +198,7 @@ final class SesionCliente {
     }
 
     private String cantar(String comando, String argumento) {
-        if (!enSala) {
+        if (sala == null) {
             return "ERROR NO_EN_SALA";
         }
 
@@ -220,9 +239,9 @@ final class SesionCliente {
     }
 
     private void dejarSala() {
-        if (enSala) {
+        if (sala != null) {
             sala.salir(alias);
-            enSala = false;
+            sala = null;
         }
     }
 

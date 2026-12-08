@@ -7,6 +7,9 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -16,22 +19,31 @@ public final class ServidorBingo {
 
     private static final String HOST = "127.0.0.1";
     private static final int PUERTO = 5050;
-    private static final int HILOS_CLIENTE = 2;
+    private static final int SALAS_INICIALES = 2;
+    private static final int HILOS_CLIENTE = 8;
     private static final int SEGUNDOS_ENTRE_BOLAS = 3;
 
     public static void main(String[] args) {
-        Sala sala = new Sala("1");
+        int cantidad = leerCantidadSalas(args);
+        if (cantidad < 1) {
+            System.err.println("Uso: ServidorBingo [cantidad positiva de salas]");
+            return;
+        }
+        Map<String, Sala> salas = crearSalas(cantidad);
         try (ExecutorService pool = Executors.newFixedThreadPool(HILOS_CLIENTE);
-             ServerSocket servidor = new ServerSocket(PUERTO, 1, InetAddress.getByName(HOST));
+             ServerSocket servidor = new ServerSocket(PUERTO, HILOS_CLIENTE, InetAddress.getByName(HOST));
              EmisorUdp emisor = new EmisorUdp();
-             ScheduledExecutorService reloj = Executors.newSingleThreadScheduledExecutor()) {
+             ScheduledExecutorService reloj = Executors.newScheduledThreadPool(salas.size())) {
             System.out.printf("Servidor Bingo escuchando en %s:%d%n", HOST, PUERTO);
-            System.out.println("Sorteo manual: escribe un número del 1 al 90, por ejemplo 78 o BOLA 78.");
-            System.out.println("Sorteo automático: escribe INICIAR después de comprar un cartón.");
-            reloj.scheduleWithFixedDelay(() -> sortearBola(sala, emisor),
-                    SEGUNDOS_ENTRE_BOLAS, SEGUNDOS_ENTRE_BOLAS, TimeUnit.SECONDS);
+            System.out.println("Salas disponibles: " + String.join(", ", salas.keySet()));
+            System.out.println("Sorteo manual: un número solo o BOLA [sala] <numero>.");
+            System.out.println("Sorteo automático: INICIAR [sala]. Sin indicar sala, se usa la 1.");
+            for (Sala sala : salas.values()) {
+                reloj.scheduleWithFixedDelay(() -> sortearBola(sala, emisor),
+                        SEGUNDOS_ENTRE_BOLAS, SEGUNDOS_ENTRE_BOLAS, TimeUnit.SECONDS);
+            }
 
-            Thread consola = new Thread(() -> leerConsola(sala, emisor), "consola-servidor");
+            Thread consola = new Thread(() -> leerConsola(salas, emisor), "consola-servidor");
             consola.setDaemon(true);
             consola.start();
 
@@ -39,7 +51,7 @@ public final class ServidorBingo {
                 try {
                     Socket cliente = servidor.accept();
                     // El hilo de la sesión cierra este socket al terminar.
-                    pool.execute(() -> atenderCliente(cliente, sala));
+                    pool.execute(() -> atenderCliente(cliente, salas));
                 } catch (IOException e2) {
                     System.err.println("Error del cliente: " + e2.getMessage());
                     e2.printStackTrace();
@@ -54,15 +66,37 @@ public final class ServidorBingo {
         }
     }
 
+    private static int leerCantidadSalas(String[] args) {
+        if (args.length == 0) {
+            return SALAS_INICIALES;
+        }
+        if (args.length != 1) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(args[0]);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
 
-    private static void leerConsola(Sala sala, EmisorUdp emisor) {
+    private static Map<String, Sala> crearSalas(int cantidad) {
+        Map<String, Sala> salas = new LinkedHashMap<>();
+        for (int numero = 0; numero < cantidad; numero++) {
+            String id = Integer.toString(numero + 1);
+            salas.put(id, new Sala(id));
+        }
+        return Collections.unmodifiableMap(salas);
+    }
+
+    private static void leerConsola(Map<String, Sala> salas, EmisorUdp emisor) {
         BufferedReader entrada = new BufferedReader(
                 new InputStreamReader(System.in, StandardCharsets.UTF_8));
         try {
             String linea;
             while ((linea = entrada.readLine()) != null) {
                 if (!linea.isBlank()) {
-                    procesarOrden(linea.strip(), sala, emisor);
+                    procesarOrden(linea.strip(), salas, emisor);
                 }
             }
         } catch (IOException e) {
@@ -70,21 +104,33 @@ public final class ServidorBingo {
         }
     }
 
-    private static void procesarOrden(String linea, Sala sala, EmisorUdp emisor) {
-        if (linea.equals("INICIAR")) {
-            switch (sala.iniciarSorteo()) {
-                case INICIADO -> System.out.println("OK INICIAR");
-                case SORTEO_ACTIVO -> System.out.println("ERROR SORTEO_ACTIVO");
-                case SIN_CARTONES -> System.out.println("ERROR SIN_CARTONES");
-                case SIN_BOLAS -> System.out.println("ERROR SIN_BOLAS");
+    private static void procesarOrden(String linea, Map<String, Sala> salas, EmisorUdp emisor) {
+        String[] partes = linea.split("\\s+");
+        if (partes[0].equals("INICIAR")) {
+            if (partes.length > 2) {
+                System.out.println("ERROR USO: INICIAR [sala]");
+                return;
+            }
+            String idSala = partes.length == 2 ? partes[1] : "1";
+            Sala sala = buscarSala(salas, idSala);
+            if (sala != null) {
+                iniciarSorteo(sala);
             }
             return;
         }
 
-        String[] partes = linea.split("\\s+", 2);
+        String idSala = "1";
         String textoNumero = linea;
-        if (partes.length == 2 && partes[0].equals("BOLA")) {
-            textoNumero = partes[1];
+        if (partes[0].equals("BOLA")) {
+            if (partes.length == 2) {
+                textoNumero = partes[1];
+            } else if (partes.length == 3) {
+                idSala = partes[1];
+                textoNumero = partes[2];
+            } else {
+                System.out.println("ERROR USO: BOLA [sala] <numero>");
+                return;
+            }
         }
 
         int numero;
@@ -95,7 +141,28 @@ public final class ServidorBingo {
             return;
         }
 
-        responderBola(sala.registrarBola(numero), emisor);
+        Sala sala = buscarSala(salas, idSala);
+        if (sala != null) {
+            responderBola(sala.registrarBola(numero), emisor);
+        }
+    }
+
+    private static Sala buscarSala(Map<String, Sala> salas, String id) {
+        Sala sala = salas.get(id);
+        if (sala == null) {
+            System.out.println("ERROR SALA_NO_EXISTE " + id);
+        }
+        return sala;
+    }
+
+    private static void iniciarSorteo(Sala sala) {
+        String contexto = " SALA " + sala.id();
+        switch (sala.iniciarSorteo()) {
+            case INICIADO -> System.out.println("OK INICIAR" + contexto);
+            case SORTEO_ACTIVO -> System.out.println("ERROR SORTEO_ACTIVO" + contexto);
+            case SIN_CARTONES -> System.out.println("ERROR SIN_CARTONES" + contexto);
+            case SIN_BOLAS -> System.out.println("ERROR SIN_BOLAS" + contexto);
+        }
     }
 
     private static void sortearBola(Sala sala, EmisorUdp emisor) {
@@ -106,21 +173,22 @@ public final class ServidorBingo {
     }
 
     private static void responderBola(Sala.RegistroBola registro, EmisorUdp emisor) {
+        String contexto = " SALA " + registro.sala();
         switch (registro.resultado()) {
             case REGISTRADA -> {
-                System.out.println("OK BOLA " + registro.numero());
+                System.out.println("OK BOLA " + registro.numero() + contexto);
                 emisor.enviarBola(registro);
             }
-            case FUERA_DE_RANGO -> System.out.println("ERROR BOLA_FUERA_DE_RANGO");
-            case REPETIDA -> System.out.println("ERROR BOLA_REPETIDA");
-            case SIN_CARTONES -> System.out.println("ERROR SIN_CARTONES");
-            case SORTEO_ACTIVO -> System.out.println("ERROR SORTEO_ACTIVO");
+            case FUERA_DE_RANGO -> System.out.println("ERROR BOLA_FUERA_DE_RANGO" + contexto);
+            case REPETIDA -> System.out.println("ERROR BOLA_REPETIDA" + contexto);
+            case SIN_CARTONES -> System.out.println("ERROR SIN_CARTONES" + contexto);
+            case SORTEO_ACTIVO -> System.out.println("ERROR SORTEO_ACTIVO" + contexto);
         }
     }
 
-    private static void atenderCliente(Socket cliente, Sala sala) {
+    private static void atenderCliente(Socket cliente, Map<String, Sala> salas) {
         try (cliente) {
-            new SesionCliente(cliente, sala).atender();
+            new SesionCliente(cliente, salas).atender();
         } catch (IOException e) {
             System.err.println("Sesión interrumpida: " + e.getMessage());
         }

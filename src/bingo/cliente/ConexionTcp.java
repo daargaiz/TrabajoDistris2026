@@ -7,6 +7,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 
 final class ConexionTcp implements Closeable {
@@ -15,10 +16,14 @@ final class ConexionTcp implements Closeable {
     private final BufferedWriter salida;
 
     ConexionTcp(String host, int puerto) throws IOException {
+        this(host, puerto, 0);
+    }
 
-        cliente = new Socket(host, puerto);
-
+    ConexionTcp(String host, int puerto, int esperaMs) throws IOException {
+        cliente = new Socket();
         try {
+            cliente.connect(new InetSocketAddress(host, puerto), esperaMs);
+            cliente.setSoTimeout(esperaMs);
             entrada = new BufferedReader(new InputStreamReader(cliente.getInputStream()));
             salida = new BufferedWriter(new OutputStreamWriter(cliente.getOutputStream()));
         } catch (IOException e) {
