@@ -109,7 +109,7 @@ public final class ServidorBingo {
         switch (registro.resultado()) {
             case REGISTRADA -> {
                 System.out.println("OK BOLA " + registro.numero());
-                emisor.enviarBola(registro.numero(), registro.destinos());
+                emisor.enviarBola(registro);
             }
             case FUERA_DE_RANGO -> System.out.println("ERROR BOLA_FUERA_DE_RANGO");
             case REPETIDA -> System.out.println("ERROR BOLA_REPETIDA");

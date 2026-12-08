@@ -18,6 +18,7 @@ final class Sala {
     private final Map<String, Jugador> jugadores = new LinkedHashMap<>();
     private final Set<Integer> bolas = new LinkedHashSet<>();
     private int siguienteCarton = 1;
+    private long partida = 1;
     private boolean sorteoAutomatico;
 
     Sala(String id) {
@@ -37,10 +38,10 @@ final class Sala {
     }
 
     synchronized void salir(String alias) {
-        jugadores.remove(alias);
-        if (jugadores.isEmpty()) {
+        if (jugadores.remove(alias) != null && jugadores.isEmpty()) {
             bolas.clear();
             sorteoAutomatico = false;
+            partida++;
         }
     }
 
@@ -56,8 +57,9 @@ final class Sala {
         return List.copyOf(bolas);
     }
 
-    synchronized void registrarDestinoUdp(String alias, InetSocketAddress destino) {
-        jugadores.get(alias).destinoUdp = destino;
+    synchronized long registrarDestinoUdp(String alias, InetSocketAddress direccion, boolean conSecuencia) {
+        jugadores.get(alias).destinoUdp = new DestinoUdp(direccion, conSecuencia);
+        return partida;
     }
 
     synchronized ResultadoInicio iniciarSorteo() {
@@ -93,19 +95,23 @@ final class Sala {
 
     synchronized RegistroBola registrarBola(int numero) {
         if (numero < 1 || numero > ULTIMA_BOLA) {
-            return new RegistroBola(ResultadoBola.FUERA_DE_RANGO, numero, List.of());
+            return rechazarBola(ResultadoBola.FUERA_DE_RANGO, numero);
         }
         if (sorteoAutomatico) {
-            return new RegistroBola(ResultadoBola.SORTEO_ACTIVO, numero, List.of());
+            return rechazarBola(ResultadoBola.SORTEO_ACTIVO, numero);
         }
         if (bolas.isEmpty() && !hayCartones()) {
-            return new RegistroBola(ResultadoBola.SIN_CARTONES, numero, List.of());
+            return rechazarBola(ResultadoBola.SIN_CARTONES, numero);
         }
         if (bolas.contains(numero)) {
-            return new RegistroBola(ResultadoBola.REPETIDA, numero, List.of());
+            return rechazarBola(ResultadoBola.REPETIDA, numero);
         }
 
         return guardarBola(numero);
+    }
+
+    private RegistroBola rechazarBola(ResultadoBola resultado, int numero) {
+        return new RegistroBola(resultado, numero, id, partida, List.of(), List.of());
     }
 
     private RegistroBola guardarBola(int numero) {
@@ -114,13 +120,14 @@ final class Sala {
             sorteoAutomatico = false;
         }
 
-        List<InetSocketAddress> destinos = new ArrayList<>();
+        List<DestinoUdp> destinos = new ArrayList<>();
         for (Jugador jugador : jugadores.values()) {
             if (jugador.destinoUdp != null) {
                 destinos.add(jugador.destinoUdp);
             }
         }
-        return new RegistroBola(ResultadoBola.REGISTRADA, numero, List.copyOf(destinos));
+        return new RegistroBola(ResultadoBola.REGISTRADA, numero, id, partida,
+                List.copyOf(bolas), List.copyOf(destinos));
     }
 
     private boolean hayCartones() {
@@ -186,7 +193,10 @@ final class Sala {
 
     record Estado(boolean jugando, List<String> jugadores) {}
 
-    record RegistroBola(ResultadoBola resultado, int numero, List<InetSocketAddress> destinos) {}
+    record DestinoUdp(InetSocketAddress direccion, boolean conSecuencia) {}
+
+    record RegistroBola(ResultadoBola resultado, int numero, String sala, long partida,
+                        List<Integer> bolas, List<DestinoUdp> destinos) {}
 
     record Compra(ResultadoCompra resultado, Carton carton, int saldo) {}
 
@@ -195,6 +205,6 @@ final class Sala {
     private static final class Jugador {
         private int saldo = SALDO_INICIAL;
         private final List<Carton> cartones = new ArrayList<>();
-        private InetSocketAddress destinoUdp;
+        private DestinoUdp destinoUdp;
     }
 }

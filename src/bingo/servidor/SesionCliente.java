@@ -106,9 +106,15 @@ final class SesionCliente {
             return "ERROR NO_EN_SALA";
         }
 
+        String[] partes = argumento.split("\\s+", 2);
+        boolean conSecuencia = partes.length == 2;
+        if (conSecuencia && !partes[1].equals("SECUENCIA")) {
+            return "ERROR PUERTO_UDP_INVALIDO";
+        }
+
         int puerto;
         try {
-            puerto = Integer.parseInt(argumento);
+            puerto = Integer.parseInt(partes[0]);
         } catch (NumberFormatException e) {
             return "ERROR PUERTO_UDP_INVALIDO";
         }
@@ -116,7 +122,11 @@ final class SesionCliente {
             return "ERROR PUERTO_UDP_INVALIDO";
         }
 
-        sala.registrarDestinoUdp(alias, new InetSocketAddress(cliente.getInetAddress(), puerto));
+        long partida = sala.registrarDestinoUdp(alias,
+                new InetSocketAddress(cliente.getInetAddress(), puerto), conSecuencia);
+        if (conSecuencia) {
+            return "OK UDP " + sala.id() + " " + partida;
+        }
         return "OK UDP";
     }
 

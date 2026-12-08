@@ -4,10 +4,8 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
-import java.net.InetSocketAddress;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 final class EmisorUdp implements Closeable {
     private final DatagramSocket socket;
@@ -16,16 +14,29 @@ final class EmisorUdp implements Closeable {
         socket = new DatagramSocket();
     }
 
-    void enviarBola(int numero, List<InetSocketAddress> destinos) {
-        byte[] datos = ("BOLA " + numero).getBytes(StandardCharsets.UTF_8);
-        for (InetSocketAddress destino : destinos) {
-            DatagramPacket paquete = new DatagramPacket(datos, datos.length, destino);
+    void enviarBola(Sala.RegistroBola registro) {
+        byte[] avisoBasico = ("BOLA " + registro.numero()).getBytes(StandardCharsets.UTF_8);
+        byte[] avisoNumerado = crearAvisoNumerado(registro);
+        for (Sala.DestinoUdp destino : registro.destinos()) {
+            byte[] datos = destino.conSecuencia() ? avisoNumerado : avisoBasico;
+            DatagramPacket paquete = new DatagramPacket(datos, datos.length, destino.direccion());
             try {
                 socket.send(paquete);
             } catch (IOException e) {
                 System.err.println("Error al avisar de la bola por UDP: " + e.getMessage());
             }
         }
+    }
+
+    private static byte[] crearAvisoNumerado(Sala.RegistroBola registro) {
+        StringBuilder mensaje = new StringBuilder("BOLAS ")
+                .append(registro.sala()).append(' ')
+                .append(registro.partida()).append(' ')
+                .append(registro.bolas().size());
+        for (int numero : registro.bolas()) {
+            mensaje.append(' ').append(numero);
+        }
+        return mensaje.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     @Override
