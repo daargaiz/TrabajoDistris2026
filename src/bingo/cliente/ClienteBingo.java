@@ -2,6 +2,7 @@ package bingo.cliente;
 
 import java.io.IOException;
 import java.net.SocketException;
+import java.util.List;
 import java.util.Scanner;
 
 public final class ClienteBingo {
@@ -26,45 +27,103 @@ public final class ClienteBingo {
                 return;
             }
 
-            respuesta = conexion.enviar("ENTRAR 1");
-            System.out.println(respuesta);
-            if (!respuesta.equals("OK SALA 1")) {
-                return;
+            while (elegirSala(teclado, conexion)) {
+                boolean volverASalas = menuConAvisosUdp(teclado, conexion);
+                if (!volverASalas) {
+                    break;
+                }
             }
-
-            menuConAvisosUdp(teclado, conexion);
             System.out.println(conexion.enviar("SALIR"));
 
         } catch (IOException e) {
             System.err.println("Error de conexión: " + e.getMessage());
             e.printStackTrace();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
 
     }
 
-    private static void menuConAvisosUdp(Scanner teclado, ConexionTcp conexion) throws IOException {
+    private static boolean elegirSala(Scanner teclado, ConexionTcp conexion) throws IOException {
+        String respuesta = conexion.enviar("SALAS");
+        String[] partes = respuesta.split(" ");
+
+        if (partes.length < 3 || !partes[0].equals("SALAS") || !partes[1].equals(Integer.toString(partes.length - 2))) {
+            throw new IOException("No se pudo leer la lista de salas: " + respuesta);
+        }
+
+        List<String> salas = List.of(partes).subList(2, partes.length);
+
+        while (true) {
+            System.out.println("Salas disponibles: " + String.join(", ", salas));
+            System.out.print("Elige una sala o escribe 0 para salir: ");
+
+            if (!teclado.hasNextLine()) {
+                return false;
+            }
+
+            String sala = teclado.nextLine().strip();
+
+            if (sala.equals("0")) {
+                return false;
+            }
+
+            if (!salas.contains(sala)) {
+                System.out.println("La sala " + sala + " no está disponible. Elige una de las salas de la lista.");
+                continue;
+            }
+
+            respuesta = conexion.enviar("ENTRAR " + sala);
+
+            if (respuesta.equals("OK SALA " + sala)) {
+                System.out.println(respuesta);
+                return true;
+            }
+
+            switch (respuesta) {
+                case "ERROR ALIAS_OCUPADO": {
+                    System.out.println("Ese alias ya está en uso en esa sala. Elige otra sala.");
+                    break;
+                }
+                case "ERROR SALA_NO_EXISTE": {
+                    System.out.println("Esa sala no está disponible. Elige otra sala.");
+                    break;
+                }
+                default: {
+                    throw new IOException("No se pudo entrar en la sala: " + respuesta);
+                }
+            }            
+        }
+
+    }
+
+    private static boolean menuConAvisosUdp(Scanner teclado, ConexionTcp conexion) throws IOException, InterruptedException {
         ReceptorUdp receptor;
+
         try {
             receptor = new ReceptorUdp(0);
         } catch (SocketException e) {
             System.out.println("Avisos UDP no disponibles. Usa la opción 4.");
-            menu(teclado, conexion);
-            return;
+            return menu(teclado, conexion);
         }
+
+        Thread hilo = new Thread(receptor, "avisos-udp");
 
         try (receptor) {
             String respuesta = conexion.enviar("UDP " + receptor.puerto());
             if (respuesta.equals("OK UDP")) {
-                Thread hilo = new Thread(receptor, "avisos-udp");
                 hilo.start();
             } else {
                 System.out.println("Avisos UDP no disponibles. Usa la opción 4.");
             }
-            menu(teclado, conexion);
+
+            return menu(teclado, conexion);
+        } finally {
+            hilo.join();
         }
     }
 
-    private static void menu(Scanner teclado, ConexionTcp conexion) throws IOException {
+    private static boolean menu(Scanner teclado, ConexionTcp conexion) throws IOException {
         while (true) {
             System.out.println("1. Comprar un cartón");
             System.out.println("2. Ver mis cartones");
@@ -72,17 +131,18 @@ public final class ClienteBingo {
             System.out.println("4. Ver bolas");
             System.out.println("5. Cantar línea");
             System.out.println("6. Cantar bingo");
+            System.out.println("7. Volver a salas");
             System.out.println("0. Salir");
             System.out.print("Seleccione que quiere hacer: ");
 
             if (!teclado.hasNextLine()) {
-                return;
+                return false;
             }
 
             String opcion = teclado.nextLine().strip();
             switch (opcion) {
                 case "0": {
-                    return;
+                    return false;
                 }
                 case "1": {
                     System.out.println(conexion.enviar("COMPRAR"));
@@ -108,6 +168,14 @@ public final class ClienteBingo {
                 }
                 case "6": {
                     cantar(teclado, conexion, "BINGO");
+                    break;
+                }
+                case "7": {
+                    String respuesta = conexion.enviar("SALIR_SALA");
+                    if (respuesta.equals("OK SALIR_SALA")) {
+                        return true;
+                    }
+                    System.out.println("No se pudo salir de la sala: " + respuesta);
                     break;
                 }
                 default: {
